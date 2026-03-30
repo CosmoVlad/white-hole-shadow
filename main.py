@@ -1,33 +1,28 @@
 import numpy as np
 from diagram import PenroseDiagram
-from trajectories import compute_starburst_trajectories
+from trajectories import compute_null_geodesics
 from helpers import apply_global_plot_settings, load_config
 
 def main():
     """
     Main execution routine for generating and rendering the Penrose Diagram.
     Initializes global plotting themes, plots trajectory lines over the Kruskal 
-    grid boundaries, maps color features, and outputs the resulting graphic.
+    grid boundaries mapped by capture state, and outputs the resulting graphic.
     """
     config = load_config()
     plot_settings = config.get('plot_settings', {})
     apply_global_plot_settings(plot_settings)
 
-    diagram = PenroseDiagram(scale=5.0)
+    diagram = PenroseDiagram(scale=2.0)
     
-    rays = compute_starburst_trajectories(r0=7.0, iota=0., num_rays=200, lambda_max=150.0)
+    rays = compute_null_geodesics(r0=6.0, b_max_ratio=1.5, num_b=30)
     
-    last_lc = None
-    for (t, r, theta) in rays:
-        last_lc = diagram.add_trajectory(t, r, theta, hemisphere='right', cmap='viridis', lw=1.0)
-        last_lc.set_alpha(0.7)
-        
-    if last_lc is not None:
-        cbar = diagram.fig.colorbar(last_lc, ax=diagram.ax, shrink=0.7, pad=0.05)
-        cbar.set_label(r"Polar Angle $\theta$", fontsize=14)
+    for (r, coord, is_v, is_captured) in rays:
+        color = 'hotpink' if is_captured else 'cornflowerblue'
+        diagram.add_ef_trajectory(r, coord, is_v=is_v, color=color, lw=1.0, alpha=0.7)
     
-    diagram.save('penrose_scaled_starburst.png')
-    print("Saved trajectory diagram to penrose_scaled_starburst.png")
+    diagram.save('penrose_geodesics.png')
+    print("Saved trajectory diagram to penrose_geodesics.png")
 
 if __name__ == '__main__':
     main()

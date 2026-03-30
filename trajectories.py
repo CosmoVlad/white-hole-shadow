@@ -1,83 +1,122 @@
 import numpy as np
+from scipy.integrate import solve_ivp
 
-def compute_infalling_particle(r0, t0, steps=1000):
-    """
-    Simulates a dummy infalling particle trajectory.
-    
-    Args:
-        r0 (float): Initial radial coordinate.
-        t0 (float): Initial time coordinate.
-        steps (int, optional): Number of discrete steps. Defaults to 1000.
-        
-    Returns:
-        tuple: Generated arrays (t, r, theta, phi) representing the particle path.
-    """
-    t = np.linspace(t0, t0 + 20.0, steps)  
-    r = np.linspace(r0, 0.01, steps)     
-    theta = np.linspace(np.pi/2, np.pi/4, steps)
-    phi = np.full(steps, 0.0)
-    
-    return t, r, theta, phi
+def r_star(r):
+    """Calculates the Tortoise coordinate."""
+    return r + 2.0 * np.log(np.abs(r / 2.0 - 1.0))
 
-def compute_starburst_trajectories(r0=6.0, iota=0.2, num_rays=150, lambda_max=25.0):
+def compute_null_geodesics(r0=6.0, b_max_ratio=1.5, num_b=30, lambda_max=5000.0, r_max=50.0, r_min=1.5):
     """
-    Generates a burst of straight-line rays from an observer at r0 with a given inclination.
-    
-    Args:
-        r0 (float, optional): Radial position of the observer. Defaults to 6.0.
-        iota (float, optional): Inclination angle from the polar axis. Defaults to 0.2.
-        num_rays (int, optional): The number of isotropic rays to generate. Defaults to 150.
-        lambda_max (float, optional): Maximum affine parameter limit for the rays. Defaults to 25.0.
-        
-    Returns:
-        list of tuple: A list of (t, r, theta) traces mapping each calculated ray.
+    Integrates exact null geodesics using Eddington-Finkelstein coordinates.
+    Computes and prints analytic redshift/blueshift factors for captured rays.
+    Returns a list of (r_path, coord_path, is_v, is_captured) tuples.
     """
-    x0 = r0 * np.cos(iota)
-    y0 = 0.0
-    z0 = r0 * np.sin(iota)
-    
+    bcrit = 3.0 * np.sqrt(3.0)
+    b_vals = np.linspace(1e-5, bcrit * b_max_ratio, num_b)
     trajectories = []
     
-    z_rand = np.random.uniform(-1, 1, num_rays)
-    theta_z = np.arccos(z_rand)
-    gamma = np.random.uniform(0, 2*np.pi, num_rays)
+    t0 = 0.0
+    v0 = t0 + r_star(r0)
+    u0 = t0 - r_star(r0)
     
-    for i in range(num_rays):
-        nx = np.sin(theta_z[i]) * np.cos(gamma[i])
-        ny = np.sin(theta_z[i]) * np.sin(gamma[i])
-        nz = np.cos(theta_z[i])
+    # Pre-calculate outer observer's local energy (E = 1 at infinity)
+    E_out = 1.0 / np.sqrt(1.0 - 2.0 / r0)
+    
+    # ---------------------------------------------------------
+    # SCIPY EVENT FUNCTIONS
+    # ---------------------------------------------------------
+    def event_turning_point(lam, state, direction, b):
+        r = state[0]
+        return 1.0 - (b**2 / r**2) * (1.0 - 2.0 / r)
+    event_turning_point.terminal = True
+    
+    def event_singularity(lam, state, direction, b): 
+        return state[0] - 0.01
+    event_singularity.terminal = True
+    
+    def event_escape(lam, state, direction, b): 
+        return state[0] - r_max
+    event_escape.terminal = True
+    
+    evts = [event_turning_point, event_singularity, event_escape]
+    # ---------------------------------------------------------
         
-        b = 2 * (x0 * nx + z0 * nz)
-        c = r0**2 - 4.0
-        delta = b**2 - 4 * c
+    def deriv(lam, state, direction, b):
+        """The regularized Eddington-Finkelstein geodesic equations."""
+        r, coord, phi = state
+        if r < 0.01: 
+            return [0.0, 0.0, 0.0]
         
-        lamb_start = -lambda_max
-        lamb_end = lambda_max
+        R = 1.0 - (b**2 / r**2) * (1.0 - 2.0 / r)
+        if R < 0: R = 0.0 
         
-        if delta >= 0:
-            lamb1 = (-b - np.sqrt(delta)) / 2.0
-            lamb2 = (-b + np.sqrt(delta)) / 2.0
+        dr = -np.sqrt(R) if direction == 'in' else np.sqrt(R)
+        dcoord = (b**2 / r**2) / (1.0 + np.sqrt(R))
+        dphi = (b / r**2) / (1.0 + np.sqrt(R))
+        
+        return [dr, dcoord, dphi]
+
+    print(f"\n--- Calculating Redshifts for captured rays at r_min = {r_min} ---")
+
+    captured_bs = []
+    captured_phis = []
+
+    for b in b_vals:
+        is_cap = b < bcrit
+        
+        # Analytic Energy Shifts for Captured Rays
+        if is_cap:
+            # Inner observer energy projection
+            E_in = np.sqrt(1.0 / (2.0 / r_min - 1.0) + (b**2) / (r_min**2))
             
-            if b < 0 and lamb1 > 0:
-                lamb_end = lamb1 - 1e-4
-                lamb_start = -lambda_max
-            elif b > 0 and lamb2 < 0:
-                lamb_start = lamb2 + 1e-4
-                lamb_end = lambda_max
-                
-        lamb = np.linspace(lamb_start, lamb_end, 1500)
+            g_infalling = E_in / E_out  # Observer at r_min sees photon from r0
+            g_outgoing = E_out / E_in   # Observer at r0 sees photon from r_min (White Hole)
+            
+            print(f"b = {b:.3f} | Infalling g-factor: {g_infalling:.3f} | Outgoing WH g-factor: {g_outgoing:.3f}")
         
-        x_ray = x0 + lamb * nx
-        y_ray = lamb * ny
-        z_ray = z0 + lamb * nz
+        # ==========================================
+        # 1. FORWARD TRACE (Future Infinity / Black Hole)
+        # ==========================================
+        res_in = solve_ivp(deriv, [0, lambda_max], [r0, v0, 0.0], args=('in', b), 
+                           events=evts, max_step=0.5, dense_output=True)
+        trajectories.append((res_in.y[0], res_in.y[1], True, is_cap))
         
-        r_ray = np.sqrt(x_ray**2 + y_ray**2 + z_ray**2)
-        r_ray = np.maximum(r_ray, 2.0001)
+        if res_in.status == 1 and res_in.t_events[0].size > 0:
+            rt, vt, phit = res_in.y[0][-1], res_in.y[1][-1], res_in.y[2][-1]
+            ut = vt - 2 * r_star(rt)
+            res_out = solve_ivp(deriv, [0, lambda_max], [rt, ut, phit], args=('out', b), 
+                                events=evts, max_step=0.5, dense_output=True)
+            trajectories.append((res_out.y[0], res_out.y[1], False, is_cap))
+            
+        # ==========================================
+        # 2. BACKWARD TRACE (Past Infinity / White Hole)
+        # ==========================================
+        res_back = solve_ivp(deriv, [0, -lambda_max], [r0, u0, 0.0], args=('out', b), 
+                             events=evts, max_step=0.5, dense_output=True)
+        trajectories.append((res_back.y[0], res_back.y[1], False, is_cap))
         
-        theta_ray = np.arccos(np.clip(z_ray / r_ray, -1.0, 1.0))
-        t_ray = lamb / (1.0 - 2.0 / r_ray)
-        t_ray = np.clip(t_ray, -100.0, 100.0)
-        
-        trajectories.append((t_ray, r_ray, theta_ray))
+        total_phi = res_back.y[2][-1]
+
+        if res_back.status == 1 and res_back.t_events[0].size > 0:
+            rt, ut, phit = res_back.y[0][-1], res_back.y[1][-1], res_back.y[2][-1]
+            vt = ut + 2 * r_star(rt)
+            res_back_in = solve_ivp(deriv, [0, -lambda_max], [rt, vt, phit], args=('in', b), 
+                                    events=evts, max_step=0.5, dense_output=True)
+            trajectories.append((res_back_in.y[0], res_back_in.y[1], True, is_cap))
+            total_phi = res_back_in.y[2][-1]
+
+        if is_cap:
+            captured_bs.append(b)
+            captured_phis.append(np.abs(total_phi))
+            
+    print("--------------------------------------------------------------\n")
+    
+    captured_bs = np.array(captured_bs)
+    captured_phis = np.array(captured_phis)
+    magnification = np.abs(np.gradient(captured_bs, captured_phis))
+    
+    print("--- Geometric Demagnification for White Hole Rays ---")
+    for b, phi, mag in zip(captured_bs, captured_phis, magnification):
+        print(f"b = {b:.4f} | Total Swept Angle: {phi:.2f} rad | Geometric Demagnification |db/dphi|: {mag:.2e}")
         
     return trajectories

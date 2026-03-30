@@ -86,3 +86,92 @@ def ks_to_schwarzschild(U, V):
         t = 4.0 * np.log(np.abs((U + V) / (U - V)))
         
     return t, r
+
+def schwarzschild_to_compactified(t, r, scale=1.0, hemisphere='right'):
+    """
+    Numerically stable direct conversion bypassing (U, V) to prevent 
+    catastrophic cancellation at large t. Evaluates the exponentials analytically.
+    """
+    t = np.asarray(t)
+    r = np.asarray(r)
+    
+    with np.errstate(divide='ignore'):
+        log_abs = np.where(r == 2.0, -np.inf, np.log(np.abs(r/2.0 - 1.0)))
+        
+    base_exp = 0.5 * log_abs + r/4.0 - np.log(scale)
+    
+    exp_plus = base_exp + t/4.0
+    exp_minus = base_exp - t/4.0
+    
+    sign_plus = np.ones_like(r)
+    sign_minus = np.where(r >= 2.0, -1.0, 1.0)
+    
+    if hemisphere == 'left':
+        sign_plus *= -1.0
+        sign_minus *= -1.0
+        
+    def safe_arctan_exp(sign, x):
+        ans = np.zeros_like(x, dtype=float)
+        # Safely handle float64 overflow bounds
+        large_pos = x > 250
+        large_neg = x < -250
+        mid = ~(large_pos | large_neg)
+        
+        ans[large_pos] = sign[large_pos] * np.pi / 2.0
+        ans[large_neg] = 0.0
+        ans[mid] = np.arctan(sign[mid] * np.exp(x[mid]))
+        return ans
+        
+    arctan_plus = safe_arctan_exp(sign_plus, exp_plus)
+    arctan_minus = safe_arctan_exp(sign_minus, exp_minus)
+    
+    v = 0.5 * (arctan_plus + arctan_minus)
+    u = 0.5 * (arctan_plus - arctan_minus)
+    
+    return u, v
+
+def ef_to_compactified(r, coord, is_v=True, scale=1.0):
+    """
+    Numerically stable direct conversion from EF coordinates to Penrose (u, v).
+    Bypasses standard float64 exponential overflow for large values of u or v.
+    """
+    r = np.asarray(r)
+    coord = np.asarray(coord)
+    
+    with np.errstate(divide='ignore'):
+        log_abs = np.where(r == 2.0, -np.inf, np.log(np.abs(r/2.0 - 1.0)))
+        
+    if is_v:
+        # Ingoing v: V + U = e^{v/4}, V - U = (1 - r/2) e^{r/2} e^{-v/4}
+        exp_plus  = coord / 4.0 - np.log(scale)
+        sign_plus = np.ones_like(r)
+        
+        exp_minus  = log_abs + r / 2.0 - coord / 4.0 - np.log(scale)
+        sign_minus = np.where(r >= 2.0, -1.0, 1.0)
+    else:
+        # Outgoing u: V + U = (r/2 - 1) e^{r/2} e^{u/4}, V - U = -e^{-u/4}
+        exp_plus  = log_abs + r / 2.0 + coord / 4.0 - np.log(scale)
+        sign_plus = np.where(r >= 2.0, 1.0, -1.0)
+        
+        exp_minus  = -coord / 4.0 - np.log(scale)
+        sign_minus = -np.ones_like(r)
+
+    def safe_arctan_exp(sign, x):
+        ans = np.zeros_like(x, dtype=float)
+        # Safely handle float64 overflow bounds
+        large_pos = x > 250
+        large_neg = x < -250
+        mid = ~(large_pos | large_neg)
+        
+        ans[large_pos] = sign[large_pos] * np.pi / 2.0
+        ans[large_neg] = 0.0
+        ans[mid] = np.arctan(sign[mid] * np.exp(x[mid]))
+        return ans
+
+    arctan_plus = safe_arctan_exp(sign_plus, exp_plus)
+    arctan_minus = safe_arctan_exp(sign_minus, exp_minus)
+    
+    v_pen = 0.5 * (arctan_plus + arctan_minus)
+    u_pen = 0.5 * (arctan_plus - arctan_minus)
+    
+    return u_pen, v_pen

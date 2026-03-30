@@ -2,7 +2,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
 from matplotlib.legend_handler import HandlerLine2D
-from coordinates import schwarzschild_to_ks, ks_to_compactified
+from coordinates import schwarzschild_to_ks, ks_to_compactified, schwarzschild_to_compactified, ef_to_compactified
 
 def generate_jagged_line(u_orig, v_orig, amplitude=0.015, points=150):
     """
@@ -157,41 +157,35 @@ class PenroseDiagram:
 
         self.ax.legend(handler_map={self.line_sing: HandlerJaggedLine()}, loc='upper right', frameon=False)
 
-    def add_trajectory(self, t, r, theta, hemisphere='right', cmap='viridis', lw=2):
+    def add_trajectory(self, t, r, hemisphere='right', color='blue', lw=2, alpha=1.0):
         """
-        Projects a 4-dimensional spatial trajectory onto the 2D Penrose diagram mapping 
-        polar inclination parameters across a normalized colormap block.
+        Projects a 4-dimensional spatial trajectory onto the 2D Penrose diagram.
         
         Args:
             t (array_like): Schwarzschild time data path.
             r (array_like): Schwarzschild radial data path.
-            theta (array_like): Polar angle mapping parameter dynamically linked to the colormap.
             hemisphere (str, optional): Target rendering plane coordinate transformation identifier. Defaults to 'right'.
-            cmap (str, optional): Plotting colormap identifying variation across trace progression. Defaults to 'viridis'.
+            color (str, optional): Color of the trajectory line. Defaults to 'blue'.
             lw (float, optional): Trace linewidth. Defaults to 2.
+            alpha (float, optional): Line transparency. Defaults to 1.0.
             
         Returns:
-            LineCollection: The bound Matplotlib artist collection forming the trace layer.
+            Line2D: The plotted line artist.
         """
         t = np.asarray(t)
         r = np.asarray(r)
-        theta = np.asarray(theta)
 
-        U, V = schwarzschild_to_ks(t, r, hemisphere=hemisphere)
-        u, v = ks_to_compactified(U, V, scale=self.scale)
+        u, v = schwarzschild_to_compactified(t, r, scale=self.scale, hemisphere=hemisphere)
 
-        points = np.array([u, v]).T.reshape(-1, 1, 2)
-        segments = np.concatenate([points[:-1], points[1:]], axis=1)
-
-        norm = plt.Normalize(0, np.pi)
-        lc = LineCollection(segments, cmap=cmap, norm=norm, linewidth=lw)
+        line, = self.ax.plot(u, v, color=color, linewidth=lw, alpha=alpha)
         
-        lc.set_array(theta[:-1])
-        
-        self.ax.add_collection(lc)
-        self.ax.autoscale_view()
+        return line
 
-        return lc
+    def add_ef_trajectory(self, r, coord, is_v=True, color='blue', lw=2, alpha=1.0):
+        """Plots a trajectory integrated in Eddington-Finkelstein coordinates."""
+        u, v = ef_to_compactified(r, coord, is_v=is_v, scale=self.scale)
+        line, = self.ax.plot(u, v, color=color, linewidth=lw, alpha=alpha)
+        return line
 
     def save(self, filename):
         """
@@ -282,38 +276,29 @@ class KruskalDiagram:
 
         self.ax.legend(handler_map={self.line_sing: HandlerJaggedLine()}, loc='upper right', frameon=False)
 
-    def add_trajectory(self, t, r, theta, hemisphere='right', cmap='viridis', lw=2):
+    def add_trajectory(self, t, r, hemisphere='right', color='blue', lw=2, alpha=1.0):
         """
-        Projects a 4-dimensional spatial trajectory onto the uncompactified Kruskal plane mapping 
-        polar inclination parameters across a normalized colormap block.
+        Projects a 4-dimensional spatial trajectory onto the uncompactified Kruskal plane.
         
         Args:
             t (array_like): Schwarzschild time data path.
             r (array_like): Schwarzschild radial data path.
-            theta (array_like): Polar angle mapping parameter dynamically linked to the colormap.
             hemisphere (str, optional): Target rendering plane coordinate transformation identifier. Defaults to 'right'.
-            cmap (str, optional): Plotting colormap identifying variation across trace progression. Defaults to 'viridis'.
+            color (str, optional): Color of the trajectory line. Defaults to 'blue'.
             lw (float, optional): Trace linewidth. Defaults to 2.
+            alpha (float, optional): Line transparency. Defaults to 1.0.
             
         Returns:
-            LineCollection: The bound Matplotlib artist collection forming the trace layer.
+            Line2D: The plotted line artist.
         """
         t = np.asarray(t)
         r = np.asarray(r)
-        theta = np.asarray(theta)
 
         U, V = schwarzschild_to_ks(t, r, hemisphere=hemisphere)
         
-        points = np.array([U, V]).T.reshape(-1, 1, 2)
-        segments = np.concatenate([points[:-1], points[1:]], axis=1)
-
-        norm = plt.Normalize(0, np.pi)
-        lc = LineCollection(segments, cmap=cmap, norm=norm, linewidth=lw)
-        lc.set_array(theta[:-1])
+        line, = self.ax.plot(U, V, color=color, linewidth=lw, alpha=alpha)
         
-        self.ax.add_collection(lc)
-
-        return lc
+        return line
 
     def save(self, filename):
         """
