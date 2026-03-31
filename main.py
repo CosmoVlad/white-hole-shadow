@@ -1,28 +1,43 @@
-import numpy as np
-from diagram import PenroseDiagram
-from trajectories import compute_null_geodesics
-from helpers import apply_global_plot_settings, load_config
+"""
+Orchestrator: runs the pipeline scripts in sequence.
+
+Usage:
+    python main.py              # run all implemented phases
+    python main.py image        # Phases 2+3 only
+    python main.py penrose      # Phase 4 only
+    python main.py visibility   # Phase 5 only
+    python main.py collapse     # Phase 6 only
+"""
+
+import sys
+
+import compute_image
+import compute_penrose
+import compute_visibility
+import compute_collapse
+
+STAGES = {
+    'image':      compute_image.main,
+    'penrose':    compute_penrose.main,
+    'visibility': compute_visibility.main,
+    'collapse':   compute_collapse.main,
+}
+
+ALL_ORDER = ['image', 'penrose', 'visibility']  # collapse excluded by default
+
 
 def main():
-    """
-    Main execution routine for generating and rendering the Penrose Diagram.
-    Initializes global plotting themes, plots trajectory lines over the Kruskal 
-    grid boundaries mapped by capture state, and outputs the resulting graphic.
-    """
-    config = load_config()
-    plot_settings = config.get('plot_settings', {})
-    apply_global_plot_settings(plot_settings)
+    requested = sys.argv[1:] if len(sys.argv) > 1 else ALL_ORDER
 
-    diagram = PenroseDiagram(scale=2.0)
-    
-    rays = compute_null_geodesics(r0=6.0, b_max_ratio=1.5, num_b=30)
-    
-    for (r, coord, is_v, is_captured) in rays:
-        color = 'hotpink' if is_captured else 'cornflowerblue'
-        diagram.add_ef_trajectory(r, coord, is_v=is_v, color=color, lw=1.0, alpha=0.7)
-    
-    diagram.save('penrose_geodesics.png')
-    print("Saved trajectory diagram to penrose_geodesics.png")
+    for name in requested:
+        if name not in STAGES:
+            print(f"Unknown stage '{name}'. Choose from: {', '.join(STAGES)}")
+            sys.exit(1)
+        print(f"\n{'='*60}")
+        print(f"  Running: {name}")
+        print(f"{'='*60}\n")
+        STAGES[name]()
+
 
 if __name__ == '__main__':
     main()

@@ -1,3 +1,27 @@
 plot_settings:
   medium_size: 14
   bigger_size: 18
+
+physics:
+  r_observer: 500            # Observer radius r_0
+  r_min: 1.                  # White hole emission cutoff radius
+  r_in: 6                    # Inner disk edge (ISCO)
+  r_out: 30                  # Outer disk edge
+  inclination: 1.            # Observer inclination
+
+geodesic_library:
+  b_max_ratio: 2.0           # b_max = b_max_ratio * b_crit
+  num_b: 2000                # Number of impact parameters
+  num_b_critical: 500        # Extra log-spaced samples near b_crit
+  r_cutoff: 0.01             # Integration cutoff radius
+  lambda_max: 5000.0         # Affine parameter integration bound
+  r_max: 50.0                # Escape radius for trajectory termination
+  max_step: 0.5              # solve_ivp max step size
+
+image:
+  resolution: 1000            # N x N pixels (increase to 500-1000 for final figures)
+  fov_ratio: 2.0             # Field-of-view multiplier relative to b_max
+  scale: 2.0                 # Penrose diagram compactification scale factor
+
+visibility:
+  zero_pad_factor: 2         # FFT zero-padding multiplier

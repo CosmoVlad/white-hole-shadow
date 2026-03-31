@@ -80,10 +80,10 @@ def ks_to_schwarzschild(U, V):
     U, V = np.asarray(U), np.asarray(V)
     
     X = U**2 - V**2
-    r = 1.0 + np.real(lambertw(X / np.e))
-    
+    r = 2.0 * (1.0 + np.real(lambertw(X / np.e)))
+
     with np.errstate(divide='ignore', invalid='ignore'):
-        t = 4.0 * np.log(np.abs((U + V) / (U - V)))
+        t = 2.0 * np.log(np.abs((U + V) / (U - V)))
         
     return t, r
 
