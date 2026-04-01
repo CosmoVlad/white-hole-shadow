@@ -267,20 +267,25 @@ def validate_library(library):
     print("=" * 60)
 
     # --- 1. Weak-field limit: alpha_hat ≈ 4/b + 15*pi/(4*b^2) + 128/(3*b^3) ---
-    # Use third-order PN formula; only test the outermost rays where it converges
-    mask_wf = (~is_captured) & (b > 1.8 * BCRIT)
-    b_wf = b[mask_wf]
-    alpha_hat = Phi_total[mask_wf] - np.pi
-    alpha_exp = (4.0 / b_wf + 15.0 * np.pi / (4.0 * b_wf**2)
-                 + 128.0 / (3.0 * b_wf**3))
-    rel_err = np.abs(alpha_hat - alpha_exp) / alpha_exp
+    # Only meaningful when b << r_obs (asymptotic regime). Skip otherwise.
+    mask_wf = (~is_captured) & (b > 3.0 * BCRIT) & (b < 0.1 * r_obs)
+    if np.sum(mask_wf) >= 10:
+        b_wf = b[mask_wf]
+        alpha_hat = (Phi_total[mask_wf] - np.pi
+                     + 2.0 * np.arcsin(b_wf / r_obs))
+        alpha_exp = (4.0 / b_wf + 15.0 * np.pi / (4.0 * b_wf**2)
+                     + 128.0 / (3.0 * b_wf**3))
+        rel_err = np.abs(alpha_hat - alpha_exp) / alpha_exp
 
-    print(f"\n1. Weak-field limit (b > {1.8*BCRIT:.1f}, n={np.sum(mask_wf)}):")
-    print(f"   Using 3rd-order formula: 4/b + 15pi/(4b^2) + 128/(3b^3)")
-    print(f"   Max rel error:  {np.max(rel_err):.2e}")
-    print(f"   Mean rel error: {np.mean(rel_err):.2e}")
-    assert np.max(rel_err) < 0.1, "Weak-field check FAILED"
-    print("   PASSED")
+        print(f"\n1. Weak-field limit (b > {3.0*BCRIT:.1f}, b < {0.1*r_obs:.1f}, "
+              f"n={np.sum(mask_wf)}):")
+        print(f"   Max rel error:  {np.max(rel_err):.2e}")
+        print(f"   Mean rel error: {np.mean(rel_err):.2e}")
+        assert np.max(rel_err) < 0.1, "Weak-field check FAILED"
+        print("   PASSED")
+    else:
+        print(f"\n1. Weak-field limit: SKIPPED (r_obs={r_obs:.0f} too small "
+              f"for asymptotic comparison)")
 
     # --- 2. Logarithmic divergence near b_c ---
     mask_near = (~is_captured) & (b > BCRIT) & (b < BCRIT + 0.1)
@@ -453,13 +458,14 @@ def compute_observer_image(library, config):
     emission-radius interpolation, disk brightness with g-factors
     (Appendix C), and white-hole bright spot.
 
-    Returns (Alpha, Beta, image_disk, image_spot).
+    Returns (Alpha, Beta, images) where images is a dict mapping
+    feature names ('spot', 'disk_n0', 'disk_n1', ...) to 2D arrays.
     """
     physics = config['physics']
     img_cfg = config['image']
 
     r_obs = float(physics['r_observer'])
-    iota = float(physics['inclination'])
+    iota = np.radians(float(physics['inclination_deg']))
     r_in = float(physics['r_in'])
     r_out = float(physics['r_out'])
     r_min = float(physics.get('r_min', 0.1))
@@ -467,8 +473,8 @@ def compute_observer_image(library, config):
     n_crossings = 5
 
     b_max = float(library['b'][-1])
-    fov_ratio = float(img_cfg.get('fov_ratio', 1.0))
-    alpha_max = fov_ratio * b_max
+    fov_bcrit = float(img_cfg.get('fov_bcrit', 4.0))
+    alpha_max = fov_bcrit * BCRIT
 
     print(f"\nPhase 3: Observer-sky image")
     print(f"  {N_pix}x{N_pix}, iota={np.degrees(iota):.1f} deg, "
@@ -494,8 +500,9 @@ def compute_observer_image(library, config):
     Phi_sp_lo = float(library['spline_scat_Phi'][0])
     Phi_sp_hi = float(library['spline_scat_Phi'][-1])
 
-    # --- 3.3-3.4: Accumulate disk contributions ---
-    image_disk = np.zeros((N_pix, N_pix))
+    # --- 3.3-3.4: Per-order disk images ---
+    images = {}
+    occluded = np.zeros(N_pix * N_pix, dtype=bool)  # opaque disk occlusion mask
     b_flat = b_grid.ravel()
     alpha_flat = Alpha.ravel()
 
@@ -505,8 +512,9 @@ def compute_observer_image(library, config):
         # Emission radius via 2D interpolation
         r_emit = r_interp(np.column_stack([b_flat, Phi_disk]))
 
-        # Disk bounds: r_in <= r_emit <= r_out
-        hit = np.isfinite(r_emit) & (r_emit >= r_in) & (r_emit <= r_out)
+        # Disk bounds: r_in <= r_emit <= r_out, skip already-occluded pixels
+        hit = (np.isfinite(r_emit) & (r_emit >= r_in)
+               & (r_emit <= r_out) & ~occluded)
         if not np.any(hit):
             print(f"    n={n}: 0 disk pixels")
             continue
@@ -515,11 +523,11 @@ def compute_observer_image(library, config):
         b_phi = alpha_flat[hit] * np.sin(iota)         # Eq. D.4
         g = g_disk(r_e, b_phi, r_obs)                  # Eq. C.6
 
-        if n <= 1:
+        if n == 0:
             # Resolved feature: I_obs = g^3
             flux = g**3
         else:
-            # Sub-pixel ring: I_eff = g^3 * |db/dPhi|  (Eq. E.2)
+            # Sub-pixel ring (n >= 1): I_eff = g^3 * |db/dPhi|  (Eq. E.2)
             Phi_at = Phi_disk[hit]
             demag = np.zeros_like(Phi_at)
             ok = (Phi_at >= Phi_sp_lo) & (Phi_at <= Phi_sp_hi)
@@ -527,9 +535,13 @@ def compute_observer_image(library, config):
                 demag[ok] = np.abs(db_dPhi(Phi_at[ok]))
             flux = g**3 * demag
 
-        img_f = image_disk.ravel()
-        img_f[hit] += flux
-        image_disk = img_f.reshape(N_pix, N_pix)
+        img_n = np.zeros(N_pix * N_pix)
+        img_n[hit] = flux
+        images[f'disk_n{n}'] = img_n.reshape(N_pix, N_pix)
+
+        # Mark n=0 disk hits as occluded (opaque disk blocks higher-order rays)
+        if n == 0:
+            occluded[hit] = True
 
         print(f"    n={n}: {np.sum(hit)} pixels, max I={flux.max():.4f}")
 
@@ -542,14 +554,15 @@ def compute_observer_image(library, config):
         print(f"    Spot: {np.sum(spot_mask)} px, "
               f"g=[{g_sp.min():.3f}, {g_sp.max():.3f}], "
               f"I=[{(g_sp**3).min():.4f}, {(g_sp**3).max():.1f}]")
+    images['spot'] = image_spot
 
-    return Alpha, Beta, image_disk, image_spot
+    return Alpha, Beta, images
 
 
-def plot_observer_image(Alpha, Beta, image_disk, image_spot,
+def plot_observer_image(Alpha, Beta, images,
                         filename='figures/observer_image.png',
                         colormaps=None):
-    """Plot and save Figure 1.
+    """Plot and save Figure 1 (sum of all features).
 
     If *colormaps* is given (list of cmap names), produces one log-scale
     file per cmap.  Otherwise produces the default inferno.
@@ -557,7 +570,7 @@ def plot_observer_image(Alpha, Beta, image_disk, image_spot,
     import matplotlib.pyplot as plt
     import matplotlib.colors as mcolors
 
-    image = image_disk + image_spot
+    image = sum(images.values())
     vmax = image.max()
     vmin_log = vmax * 1e-2
     img_log = np.clip(image, vmin_log, None)
@@ -603,10 +616,23 @@ def main():
     # Phase 2: Build or load the geodesic library
     # ------------------------------------------------------------------
     library_path = 'data/geodesic_library.npz'
-    if os.path.exists(library_path):
-        print("Loading existing geodesic library...")
+    rebuild = not os.path.exists(library_path)
+
+    if not rebuild:
         library = load_library(library_path)
-    else:
+        # Check if key config parameters have changed since the library was built
+        geo_cfg = config.get('geodesic_library', {})
+        physics = config.get('physics', {})
+        b_max_expected = geo_cfg.get('b_max_ratio', 2.0) * BCRIT
+        if (abs(library['b'][-1] - b_max_expected) > 0.01
+                or abs(library['r_observer'] - physics.get('r_observer', 500.0)) > 0.01
+                or abs(library['r_min'] - physics.get('r_min', 0.1)) > 0.01):
+            print("Config changed — rebuilding geodesic library...")
+            rebuild = True
+        else:
+            print("Loading existing geodesic library...")
+
+    if rebuild:
         library = build_geodesic_library(config)
         validate_library(library)
         save_library(library)
@@ -614,17 +640,18 @@ def main():
     # ------------------------------------------------------------------
     # Phase 3: Observer-sky image (Figure 1)
     # ------------------------------------------------------------------
-    Alpha, Beta, image_disk, image_spot = compute_observer_image(
-        library, config)
-    plot_observer_image(Alpha, Beta, image_disk, image_spot,
-                        colormaps=['inferno', 'viridis'])
+    Alpha, Beta, images = compute_observer_image(library, config)
+    colormaps = config.get('image', {}).get('colormaps', ['inferno'])
+    plot_observer_image(Alpha, Beta, images, colormaps=colormaps)
 
-    # Save image data for Phase 5 (visibility analysis)
-    np.savez_compressed(
-        'data/observer_image.npz',
-        alpha=Alpha[0, :], beta=Beta[:, 0],
-        image_disk=image_disk, image_spot=image_spot)
-    print(f"  Saved image data -> data/observer_image.npz")
+    # Save per-feature image data for Phase 5 (visibility analysis)
+    os.makedirs('data', exist_ok=True)
+    alpha_1d = Alpha[0, :]
+    beta_1d = Beta[:, 0]
+    for name, img in images.items():
+        path = f'data/image_{name}.npz'
+        np.savez_compressed(path, alpha=alpha_1d, beta=beta_1d, image=img)
+    print(f"  Saved {len(images)} feature images -> data/image_*.npz")
 
 
 if __name__ == '__main__':

@@ -57,22 +57,31 @@ class PenroseDiagram:
     Schwarzschild Penrose Diagram mapping Kruskal-Szekeres coordinates into 
     a compactified conformal block.
     """
-    def __init__(self, scale=1.0):
+    def __init__(self, scale=1.0, grid_r_exterior=None, grid_r_interior=None,
+                 grid_t=None):
         """
         Initializes the Penrose Diagram parameters and generates the background grid.
-        
+
         Args:
             scale (float, optional): Scaling modifier to track distant radii. Defaults to 1.0.
+            grid_r_exterior: List of r values for constant-r grid lines in Region I.
+            grid_r_interior: List of r values for constant-r grid lines in Regions II & IV.
+            grid_t: List of t values for constant-t grid lines.
         """
         self.scale = scale
         self.fig, self.ax = plt.subplots(figsize=(10, 10))
         self.ax.set_aspect('equal')
         self.ax.axis('off')
-        self._draw_background()
+        self._draw_background(
+            grid_r_exterior=grid_r_exterior,
+            grid_r_interior=grid_r_interior,
+            grid_t=grid_t,
+        )
 
-    def _draw_background(self):
+    def _draw_background(self, grid_r_exterior=None, grid_r_interior=None,
+                         grid_t=None):
         """
-        Renders the static boundaries, horizons, singularity zig-zags, conformal 
+        Renders the static boundaries, horizons, singularity zig-zags, conformal
         infinity markers, and spacetime coordinate grid lines forming the diagram.
         """
         t_sweep = np.linspace(-15, 15, 2000)
@@ -87,7 +96,7 @@ class PenroseDiagram:
         U_sing_wh, V_sing_wh = schwarzschild_to_ks(t_raw, r_sing, hemisphere='left')
         u_orig_wh, v_orig_wh = ks_to_compactified(U_sing_wh, V_sing_wh, scale=self.scale)
         u_jag_wh, v_jag_wh = generate_jagged_line(u_orig_wh, v_orig_wh)
-        self.ax.plot(u_jag_wh, v_jag_wh, color='#ff3333', linewidth=2)
+        self.line_sing_wh, = self.ax.plot(u_jag_wh, v_jag_wh, color='#ff3333', linewidth=2)
 
         U_horiz = np.linspace(-1000, 1000, 2000)
         uh1, vh1 = ks_to_compactified(U_horiz, U_horiz, scale=self.scale)
@@ -117,8 +126,8 @@ class PenroseDiagram:
         self.ax.text(-np.pi/4 - 0.01, np.pi/4 + 0.06, r'$i^+$', ha='left', va='bottom')
         self.ax.text(-np.pi/4 - 0.01, -np.pi/4 - 0.06, r'$i^-$', ha='left', va='top')
 
-        r_out = [2.1, 2.5, 3, 4, 6, 10, 20, 50]
-        r_in = [0.2, 0.8, 1.5, 1.9]
+        r_out = grid_r_exterior or [2.1, 2.5, 3, 4, 6, 10, 20, 50]
+        r_in = grid_r_interior or [0.2, 0.8, 1.5, 1.9]
 
         grid_color = 'gray'
         grid_alpha = 0.4
@@ -138,15 +147,15 @@ class PenroseDiagram:
             u_wh, v_wh = ks_to_compactified(U_wh, V_wh, scale=self.scale)
             self.ax.plot(u_wh, v_wh, color=grid_color, alpha=grid_alpha, linewidth=grid_lw)
 
-        t_vals = [-10, -5, -2, 0, 2, 5, 10]
+        t_grid = grid_t or [-10, -5, -2, 0, 2, 5, 10]
         r_sweep_out = np.exp(np.linspace(np.log(2.001), np.log(1000), 2000))
         r_sweep_in = np.linspace(0.001, 1.999, 1000)
 
-        for t in t_vals:
+        for t in t_grid:
             U, V = schwarzschild_to_ks(np.full_like(r_sweep_out, t), r_sweep_out, hemisphere='right')
             u, v = ks_to_compactified(U, V, scale=self.scale)
             self.ax.plot(u, v, color=grid_color, alpha=grid_alpha, linewidth=grid_lw)
-            
+
             U, V = schwarzschild_to_ks(np.full_like(r_sweep_in, t), r_sweep_in, hemisphere='right')
             u, v = ks_to_compactified(U, V, scale=self.scale)
             self.ax.plot(u, v, color=grid_color, alpha=grid_alpha, linewidth=grid_lw)

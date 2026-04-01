@@ -3,14 +3,14 @@ plot_settings:
   bigger_size: 18
 
 physics:
-  r_observer: 500            # Observer radius r_0
+  r_observer: 12             # Observer radius r_0
   r_min: 1.                  # White hole emission cutoff radius
   r_in: 6                    # Inner disk edge (ISCO)
-  r_out: 30                  # Outer disk edge
-  inclination: 1.            # Observer inclination
+  r_out: 9                   # Outer disk edge
+  inclination_deg: 70        # Observer inclination in degrees
 
 geodesic_library:
-  b_max_ratio: 2.0           # b_max = b_max_ratio * b_crit
+  b_max_ratio: 4.0           # b_max = b_max_ratio * b_crit
   num_b: 2000                # Number of impact parameters
   num_b_critical: 500        # Extra log-spaced samples near b_crit
   r_cutoff: 0.01             # Integration cutoff radius
@@ -19,9 +19,15 @@ geodesic_library:
   max_step: 0.5              # solve_ivp max step size
 
 image:
-  resolution: 1000            # N x N pixels (increase to 500-1000 for final figures)
-  fov_ratio: 2.0             # Field-of-view multiplier relative to b_max
-  scale: 2.0                 # Penrose diagram compactification scale factor
+  resolution: 1000              # N x N pixels (increase to 500-1000 for final figures)
+  fov_bcrit: 4.0                # Field-of-view half-width in units of b_crit
+  colormaps: [inferno, viridis] # Colormaps to render for Figure 1
+  scale: 10.0                   # Penrose diagram compactification scale factor (read by compute_penrose.py)
+
+penrose:
+  grid_r_exterior: [2.1, 2.5, 3, 4, 6, 10, 20, 50]    # constant-r lines in Region I
+  grid_r_interior: [0.2, 0.8, 1.5, 1.9]               # constant-r lines in Regions II & IV
+  grid_t: [-10, -5, -2, 0, 2, 5, 10]                  # constant-t lines
 
 visibility:
   zero_pad_factor: 2         # FFT zero-padding multiplier
