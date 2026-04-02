@@ -16,6 +16,7 @@ Usage:
     python compute_image.py
 """
 
+import glob
 import os
 import time
 
@@ -209,7 +210,7 @@ def g_disk(r_emit, b_phi, r_observer):
     g = sqrt(1-3/r) / [sqrt(1-2/r_obs) * (1 - b_phi * Omega(r))]
 
     b_phi = alpha * sin(iota) is signed: positive on the approaching
-    side, negative on the receding side.
+    side, negative on the receding side.  Observed flux density ∝ g^4.
     """
     Omega = 1.0 / r_emit**1.5
     return (np.sqrt(1.0 - 3.0 / r_emit)
@@ -222,7 +223,7 @@ def g_spot(b, r_min, r_observer):
     g = [sqrt(1-2/r_obs) * sqrt(1/(2/r_min - 1) + b^2/r_min^2)]^{-1}
 
     Blueshifted (g > 1) for small b when r_min < 1; heavily redshifted
-    for b approaching b_c.
+    for b approaching b_c.  Observed flux density ∝ g^4.
     """
     bracket = 1.0 / (2.0 / r_min - 1.0) + b**2 / r_min**2
     return 1.0 / (np.sqrt(1.0 - 2.0 / r_observer) * np.sqrt(bracket))
@@ -495,11 +496,6 @@ def compute_observer_image(library, config):
     print("  Building r(b, Phi) interpolator...")
     r_interp = build_r_interpolator(library, n_crossings)
 
-    # Spline derivative for sub-pixel attenuation (n >= 2)
-    db_dPhi = library['spline_scattered'].derivative()
-    Phi_sp_lo = float(library['spline_scat_Phi'][0])
-    Phi_sp_hi = float(library['spline_scat_Phi'][-1])
-
     # --- 3.3-3.4: Per-order disk images ---
     images = {}
     occluded = np.zeros(N_pix * N_pix, dtype=bool)  # opaque disk occlusion mask
@@ -523,17 +519,8 @@ def compute_observer_image(library, config):
         b_phi = alpha_flat[hit] * np.sin(iota)         # Eq. D.4
         g = g_disk(r_e, b_phi, r_obs)                  # Eq. C.6
 
-        if n == 0:
-            # Resolved feature: I_obs = g^3
-            flux = g**3
-        else:
-            # Sub-pixel ring (n >= 1): I_eff = g^3 * |db/dPhi|  (Eq. E.2)
-            Phi_at = Phi_disk[hit]
-            demag = np.zeros_like(Phi_at)
-            ok = (Phi_at >= Phi_sp_lo) & (Phi_at <= Phi_sp_hi)
-            if np.any(ok):
-                demag[ok] = np.abs(db_dPhi(Phi_at[ok]))
-            flux = g**3 * demag
+        # Flux density ∝ g^4 (specific intensity g^3 × bandwidth factor g)
+        flux = g**4
 
         img_n = np.zeros(N_pix * N_pix)
         img_n[hit] = flux
@@ -550,10 +537,10 @@ def compute_observer_image(library, config):
     spot_mask = b_grid < BCRIT
     if np.any(spot_mask):
         g_sp = g_spot(b_grid[spot_mask], r_min, r_obs)
-        image_spot[spot_mask] = g_sp**3
+        image_spot[spot_mask] = g_sp**4
         print(f"    Spot: {np.sum(spot_mask)} px, "
               f"g=[{g_sp.min():.3f}, {g_sp.max():.3f}], "
-              f"I=[{(g_sp**3).min():.4f}, {(g_sp**3).max():.1f}]")
+              f"I=[{(g_sp**4).min():.4f}, {(g_sp**4).max():.1f}]")
     images['spot'] = image_spot
 
     return Alpha, Beta, images
@@ -645,7 +632,10 @@ def main():
     plot_observer_image(Alpha, Beta, images, colormaps=colormaps)
 
     # Save per-feature image data for Phase 5 (visibility analysis)
+    # Remove stale files first (resolution may have changed)
     os.makedirs('data', exist_ok=True)
+    for old in glob.glob('data/image_*.npz'):
+        os.remove(old)
     alpha_1d = Alpha[0, :]
     beta_1d = Beta[:, 0]
     for name, img in images.items():
