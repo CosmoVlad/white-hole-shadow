@@ -3,14 +3,15 @@ Phases 2+3: 1D Geodesic Library and Observer-Sky Image (Figure 1)
 
 Phase 2 — Builds the 1D geodesic library: integrates the orbital-plane
 equation dr/dPhi for a dense array of impact parameters b, computes
-g-factors (disk + bright spot), and evaluates the CubicSpline
-demagnification |db/dPhi|.  Saves the library to disk for reuse by
-compute_penrose.py and compute_visibility.py.
+g-factors (disk + bright spot), and fits a CubicSpline for scattered
+rays.  Saves the library to disk for reuse by compute_penrose.py and
+compute_visibility.py.  Auto-rebuilds when config parameters change.
 
 Phase 3 — Assembles the Luminet-method observer-sky image: camera model,
 spherical trigonometric projection, emission-radius interpolation, disk
-brightness with Doppler shift, and white-hole bright spot.  Produces
-Figure 1.
+brightness (g^4 flux density convention) with Doppler shift, and
+white-hole bright spot.  Saves per-feature images (spot, disk_n0,
+disk_n1, ...) for independent visibility analysis.  Produces Figure 1.
 
 Usage:
     python compute_image.py
