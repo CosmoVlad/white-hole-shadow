@@ -90,13 +90,11 @@ class PenroseDiagram:
 
         U_sing_bh, V_sing_bh = schwarzschild_to_ks(t_raw, r_sing, hemisphere='right')
         u_orig_bh, v_orig_bh = ks_to_compactified(U_sing_bh, V_sing_bh, scale=self.scale)
-        u_jag_bh, v_jag_bh = generate_jagged_line(u_orig_bh, v_orig_bh)
-        self.line_sing, = self.ax.plot(u_jag_bh, v_jag_bh, color='#ff3333', linewidth=2, label=r'Singularity ($r=0$)')
+        self.line_sing, = self.ax.plot(u_orig_bh, v_orig_bh, color='#ff3333', linewidth=2, label=r'Singularity ($r=0$)')
 
         U_sing_wh, V_sing_wh = schwarzschild_to_ks(t_raw, r_sing, hemisphere='left')
         u_orig_wh, v_orig_wh = ks_to_compactified(U_sing_wh, V_sing_wh, scale=self.scale)
-        u_jag_wh, v_jag_wh = generate_jagged_line(u_orig_wh, v_orig_wh)
-        self.line_sing_wh, = self.ax.plot(u_jag_wh, v_jag_wh, color='#ff3333', linewidth=2)
+        self.line_sing_wh, = self.ax.plot(u_orig_wh, v_orig_wh, color='#ff3333', linewidth=2)
 
         U_horiz = np.linspace(-1000, 1000, 2000)
         uh1, vh1 = ks_to_compactified(U_horiz, U_horiz, scale=self.scale)

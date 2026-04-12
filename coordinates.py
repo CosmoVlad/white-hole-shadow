@@ -87,12 +87,14 @@ def ks_to_schwarzschild(U, V):
         
     return t, r
 
-def schwarzschild_to_compactified(t, r, scale=1.0, hemisphere='right'):
+def schwarzschild_to_compactified(t, r, scale=1.0, hemisphere='right', t_shift=0.0):
+    """Schwarzschild (t, r) to compactified Penrose (u, v).
+
+    Numerically stable: bypasses (U, V) to prevent catastrophic
+    cancellation at large t.  A nonzero *t_shift* implements a KS
+    Lorentz boost (t -> t - t_shift) before compactification.
     """
-    Numerically stable direct conversion bypassing (U, V) to prevent 
-    catastrophic cancellation at large t. Evaluates the exponentials analytically.
-    """
-    t = np.asarray(t)
+    t = np.asarray(t, dtype=float) - t_shift
     r = np.asarray(r)
     
     with np.errstate(divide='ignore'):
@@ -130,13 +132,15 @@ def schwarzschild_to_compactified(t, r, scale=1.0, hemisphere='right'):
     
     return u, v
 
-def ef_to_compactified(r, coord, is_v=True, scale=1.0):
-    """
-    Numerically stable direct conversion from EF coordinates to Penrose (u, v).
-    Bypasses standard float64 exponential overflow for large values of u or v.
+def ef_to_compactified(r, coord, is_v=True, scale=1.0, t_shift=0.0):
+    """Eddington-Finkelstein (r, v or u) to compactified Penrose (u, v).
+
+    Numerically stable: bypasses float64 overflow for large EF
+    coordinates.  A nonzero *t_shift* applies a KS Lorentz boost
+    (coord -> coord - t_shift) before compactification.
     """
     r = np.asarray(r)
-    coord = np.asarray(coord)
+    coord = np.asarray(coord, dtype=float) - t_shift
     
     with np.errstate(divide='ignore'):
         log_abs = np.where(r == 2.0, -np.inf, np.log(np.abs(r/2.0 - 1.0)))

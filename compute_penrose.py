@@ -183,10 +183,6 @@ def main():
         grid_t=pen_cfg.get('grid_t'),
     )
 
-    # Hide jagged singularity lines (replaced by shaded region)
-    diagram.line_sing.set_visible(False)
-    diagram.line_sing_wh.set_visible(False)
-
     # --- Shading ---
     _shade_singularity(diagram.ax, r_min, scale)
     _shade_disk_annulus(diagram.ax, r_in, r_out, scale)

@@ -8,6 +8,9 @@ physics:
   r_in: 6                    # Inner disk edge (ISCO)
   r_out: 9                   # Outer disk edge
   inclination_deg: 17        # Observer inclination in degrees
+  t_disk: -5.0               # Schwarzschild time when disk accretion starts
+  t_obs: 5.0                # Schwarzschild time of the observer (= KS boost for observer-frame diagram)
+  r_star_initial: 20.0       # Initial radius of collapsing star surface
 
 geodesic_library:
   b_max_ratio: 4.0           # b_max = b_max_ratio * b_crit
@@ -27,7 +30,7 @@ image:
 penrose:
   grid_r_exterior: [2.1, 2.5, 3, 4, 6, 10, 20, 50]    # constant-r lines in Region I
   grid_r_interior: [0.2, 0.8, 1.5, 1.9]               # constant-r lines in Regions II & IV
-  grid_t: [-10, -5, -2, 0, 2, 5, 10]                  # constant-t lines
+  grid_t: [-5, -2, 0, 2, 5]                  # constant-t lines
 
 visibility:
   zero_pad_factor: 2         # FFT zero-padding multiplier
