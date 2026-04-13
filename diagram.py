@@ -90,25 +90,25 @@ class PenroseDiagram:
 
         U_sing_bh, V_sing_bh = schwarzschild_to_ks(t_raw, r_sing, hemisphere='right')
         u_orig_bh, v_orig_bh = ks_to_compactified(U_sing_bh, V_sing_bh, scale=self.scale)
-        self.line_sing, = self.ax.plot(u_orig_bh, v_orig_bh, color='#ff3333', linewidth=2, label=r'Singularity ($r=0$)')
+        self.line_sing, = self.ax.plot(u_orig_bh, v_orig_bh, color='#ff3333', linewidth=1.6, label=r'Singularity ($r=0$)')
 
         U_sing_wh, V_sing_wh = schwarzschild_to_ks(t_raw, r_sing, hemisphere='left')
         u_orig_wh, v_orig_wh = ks_to_compactified(U_sing_wh, V_sing_wh, scale=self.scale)
-        self.line_sing_wh, = self.ax.plot(u_orig_wh, v_orig_wh, color='#ff3333', linewidth=2)
+        self.line_sing_wh, = self.ax.plot(u_orig_wh, v_orig_wh, color='#ff3333', linewidth=1.6)
 
         U_horiz = np.linspace(-1000, 1000, 2000)
         uh1, vh1 = ks_to_compactified(U_horiz, U_horiz, scale=self.scale)
         uh2, vh2 = ks_to_compactified(U_horiz, -U_horiz, scale=self.scale)
-        self.ax.plot(uh1, vh1, color='black', linestyle='--', linewidth=2, label=r'Horizons ($r=2M$)')
-        self.ax.plot(uh2, vh2, color='black', linestyle='--', linewidth=2)
+        self.ax.plot(uh1, vh1, color='black', linestyle='--', linewidth=1.6, label=r'Horizons ($r=2M$)')
+        self.ax.plot(uh2, vh2, color='black', linestyle='--', linewidth=1.6)
 
         u_inf_right = np.linspace(np.pi/4, np.pi/2, 100)
-        self.ax.plot(u_inf_right, np.pi/2 - u_inf_right, color='black', linestyle='-', linewidth=2)
-        self.ax.plot(u_inf_right, u_inf_right - np.pi/2, color='black', linestyle='-', linewidth=2)
+        self.ax.plot(u_inf_right, np.pi/2 - u_inf_right, color='black', linestyle='-', linewidth=1.6)
+        self.ax.plot(u_inf_right, u_inf_right - np.pi/2, color='black', linestyle='-', linewidth=1.6)
 
         u_inf_left = np.linspace(-np.pi/2, -np.pi/4, 100)
-        self.ax.plot(u_inf_left, u_inf_left + np.pi/2, color='black', linestyle='-', linewidth=2)
-        self.ax.plot(u_inf_left, -u_inf_left - np.pi/2, color='black', linestyle='-', linewidth=2)
+        self.ax.plot(u_inf_left, u_inf_left + np.pi/2, color='black', linestyle='-', linewidth=1.6)
+        self.ax.plot(u_inf_left, -u_inf_left - np.pi/2, color='black', linestyle='-', linewidth=1.6)
 
         self.ax.text(3*np.pi/8 + 0.05, np.pi/8 + 0.05, r'$\mathscr{I}^+$', ha='center', va='center', rotation=-45)
         self.ax.text(3*np.pi/8 + 0.05, -np.pi/8 - 0.05, r'$\mathscr{I}^-$', ha='center', va='center', rotation=45)
@@ -242,12 +242,12 @@ class KruskalDiagram:
         U_jag_bh, V_jag_bh = generate_jagged_line(U_sing, V_bh, amplitude=0.15, points=300)
         U_jag_wh, V_jag_wh = generate_jagged_line(U_sing, V_wh, amplitude=0.15, points=300)
         
-        self.line_sing, = self.ax.plot(U_jag_bh, V_jag_bh, color='#ff3333', linewidth=2, label=r'Singularity ($r=0$)')
-        self.ax.plot(U_jag_wh, V_jag_wh, color='#ff3333', linewidth=2)
+        self.line_sing, = self.ax.plot(U_jag_bh, V_jag_bh, color='#ff3333', linewidth=1.6, label=r'Singularity ($r=0$)')
+        self.ax.plot(U_jag_wh, V_jag_wh, color='#ff3333', linewidth=1.6)
         
         U_horiz = np.array([-self.uv_limit*2, self.uv_limit*2])
-        self.ax.plot(U_horiz, U_horiz, color='black', linestyle='--', linewidth=2, label=r'Horizons ($r=2M$)')
-        self.ax.plot(U_horiz, -U_horiz, color='black', linestyle='--', linewidth=2)
+        self.ax.plot(U_horiz, U_horiz, color='black', linestyle='--', linewidth=1.6, label=r'Horizons ($r=2M$)')
+        self.ax.plot(U_horiz, -U_horiz, color='black', linestyle='--', linewidth=1.6)
 
         r_out = [2.1, 2.5, 3, 4, 6, 10]
         r_in = [0.2, 0.8, 1.5, 1.9]

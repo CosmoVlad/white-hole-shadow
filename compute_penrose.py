@@ -248,6 +248,18 @@ def main():
     ax.text(0, -0.35, r'$\mathrm{IV}$',
             ha='center', va='center', fontsize=20)
 
+    # --- Observer marker (t=0 for eternal diagram) ---
+    u_obs, v_obs = schwarzschild_to_compactified(
+        0.0, r_obs, scale=scale, hemisphere='right')
+    ax.plot(u_obs, v_obs, 'ko', ms=5, zorder=10)
+    ax.annotate('Observer', (float(u_obs), float(v_obs)),
+                xytext=(np.pi / 2, 0.25),
+                ha='center', fontsize=16, zorder=10,
+                arrowprops=dict(arrowstyle='simple,head_length=5,head_width=3,tail_width=0.3',
+                                connectionstyle='arc3,rad=-0.3',
+                                facecolor='black', edgecolor='black',
+                                mutation_scale=2, shrinkB=8))
+
     # --- Legend ---
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
@@ -258,20 +270,16 @@ def main():
 
     legend_handles = [
         Patch(facecolor='gray', alpha=0.3,
-              label=rf'$r < {r_min:.0f}M$'),
+              label=r'$r < r_{\rm min}$'),
         Patch(facecolor='seagreen', alpha=0.2,
-              label=rf'Disk ($r \in [{int(r_in)},\,{int(r_out)}]$)'),
-        Line2D([0], [0], color='black', ls='--', lw=2,
-               label=r'Horizons ($r=2M$)'),
-        Line2D([0], [0], color=COL_CAP, lw=2,
-               label='Captured (disk-crossing)'),
-        Line2D([0], [0], color=COL_SCAT_DISK, lw=2,
-               label='Scattered (disk-crossing)'),
-        Line2D([0], [0], color=COL_SCAT_FREE, lw=2,
-               label='Scattered (no disk)'),
+              label='Disk'),
+        Line2D([0], [0], color='black', ls='--', lw=1.6,
+               label='Horizons'),
     ]
     ax.legend(handles=legend_handles,
-              loc='upper right', frameon=False, fontsize=12)
+              loc='upper right', bbox_to_anchor=(1.08, 1.0),
+              frameon=False, fontsize=16,
+              handlelength=2.0, handletextpad=0.8)
 
     # --- Save ---
     os.makedirs('figures', exist_ok=True)

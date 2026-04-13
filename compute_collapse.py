@@ -105,21 +105,46 @@ def _star_surface_cycloid(r_star_initial, r_cutoff=0.01, v_horizon=0.0):
 # Drawing helpers
 # ===================================================================
 
-def _matter_polygon(u_pen, v_pen):
-    """Build matter polygon for grey shading (tight left boundary)."""
-    u_left = u_pen[-1] - 0.05
-    pi4 = np.pi / 4
-    u_poly = np.concatenate([u_pen, [u_pen[-1], u_left, u_left]])
-    v_poly = np.concatenate([v_pen, [pi4, pi4, v_pen[0]]])
+def _singularity_curve(scale, u_max):
+    """Compute the BH singularity curve in Penrose coords up to u_max.
+
+    Returns (u_s, v_s) sorted by increasing u, trimmed to u <= u_max.
+    """
+    t_raw = np.linspace(-50, 50, 2000)
+    r_sing = np.full_like(t_raw, 1e-4)
+    U_s, V_s = schwarzschild_to_ks(t_raw, r_sing, hemisphere='right')
+    u_s, v_s = ks_to_compactified(U_s, V_s, scale=scale)
+    order = np.argsort(u_s)
+    u_s, v_s = u_s[order], v_s[order]
+    mask = u_s <= u_max
+    return u_s[mask], v_s[mask]
+
+
+def _matter_polygon(u_pen, v_pen, u_sing, v_sing, width_factor=1.0):
+    """Build matter polygon for grey shading (tight left boundary).
+
+    Top boundary follows the singularity curve (not a flat line).
+    width_factor < 1 shrinks the horizontal extent of the upper boundary.
+    """
+    full_u_left = min(np.min(u_pen), u_sing[0]) - 0.05
+    u_left = u_pen[-1] - width_factor * (u_pen[-1] - full_u_left)
+    # Truncate singularity curve at u_left
+    mask = u_sing >= u_left
+    u_s, v_s = u_sing[mask], v_sing[mask]
+    # star surface → singularity (right-to-left) → vertical left edge → close
+    u_poly = np.concatenate([u_pen, u_s[::-1], [u_left, u_left]])
+    v_poly = np.concatenate([v_pen, v_s[::-1], [v_s[0], v_pen[0]]])
     return u_poly, v_poly
 
 
-def _clip_polygon(u_pen, v_pen):
-    """Build wide polygon for grid clipping (extends far left to catch stubs)."""
-    u_left = min(np.min(u_pen), u_pen[-1]) - 1.0
-    pi4 = np.pi / 4
-    u_poly = np.concatenate([u_pen, [u_pen[-1], u_left, u_left]])
-    v_poly = np.concatenate([v_pen, [pi4, pi4, v_pen[0]]])
+def _clip_polygon(u_pen, v_pen, u_sing, v_sing):
+    """Build wide polygon for grid clipping (extends far left to catch stubs).
+
+    Top boundary follows the singularity curve.
+    """
+    u_left = min(np.min(u_pen), u_sing[0]) - 1.0
+    u_poly = np.concatenate([u_pen, u_sing[::-1], [u_left, u_left]])
+    v_poly = np.concatenate([v_pen, v_sing[::-1], [v_sing[0], v_pen[0]]])
     return u_poly, v_poly
 
 
@@ -132,6 +157,7 @@ def _clip_line(u_g, v_g, poly_path):
 
 def _draw_collapse_background(ax, scale, grid_r_ext, grid_t_values,
                               t_shift=0.0, u_star_at_sing=None,
+                              u_left_shading=None,
                               poly_path=None, t_labels=None, label_r=(3.0, 4.0),
                               grid_t_interior=None):
     """Draw right-half Penrose diamond: conformal boundary, horizon, grid.
@@ -142,14 +168,15 @@ def _draw_collapse_background(ax, scale, grid_r_ext, grid_t_values,
 
     # Right conformal boundary
     u_bdy = np.linspace(np.pi / 4, np.pi / 2, 100)
-    ax.plot(u_bdy, np.pi / 2 - u_bdy, 'k-', lw=2)    # I^+
-    ax.plot(u_bdy, u_bdy - np.pi / 2, 'k-', lw=2)    # I^-
+    ax.plot(u_bdy, np.pi / 2 - u_bdy, 'k-', lw=1.6)    # I^+
+    ax.plot(u_bdy, u_bdy - np.pi / 2, 'k-', lw=1.6)    # I^-
 
     # Future horizon (V = U → u = v line in Penrose coords)
     # Extend from the left boundary of the shading to i⁺
-    u_left_shading = (u_star_at_sing - 0.05) if u_star_at_sing is not None else 0.0
+    if u_left_shading is None:
+        u_left_shading = (u_star_at_sing - 0.05) if u_star_at_sing is not None else 0.0
     uh = np.array([u_left_shading, np.pi / 4])
-    ax.plot(uh, uh, 'k--', lw=2, label=r'Horizon ($r=2M$)')
+    ax.plot(uh, uh, 'k--', lw=1.6, label=r'Horizon ($r=2M$)')
 
     # BH singularity (red line) — truncated at star surface
     t_raw = np.linspace(-15, 15, 1000)
@@ -159,18 +186,18 @@ def _draw_collapse_background(ax, scale, grid_r_ext, grid_t_values,
     if u_star_at_sing is not None:
         mask = u_s >= u_star_at_sing
         u_s, v_s = u_s[mask], v_s[mask]
-    ax.plot(u_s, v_s, color='#ff3333', lw=2)
+    ax.plot(u_s, v_s, color='#ff3333', lw=1.6)
 
     # Conformal infinity labels
     ax.text(3 * np.pi / 8 + 0.05, np.pi / 8 + 0.05,
-            r'$\mathscr{I}^+$', ha='center', va='center', rotation=-45)
+            r'$\mathscr{I}^+$', ha='center', va='center', rotation=-45, fontsize=24)
     ax.text(3 * np.pi / 8 + 0.05, -np.pi / 8 - 0.05,
-            r'$\mathscr{I}^-$', ha='center', va='center', rotation=45)
-    ax.text(np.pi / 2 + 0.06, 0, r'$i^0$', ha='left', va='center')
+            r'$\mathscr{I}^-$', ha='center', va='center', rotation=45, fontsize=24)
+    ax.text(np.pi / 2 + 0.06, 0, r'$i^0$', ha='left', va='center', fontsize=24)
     ax.text(np.pi / 4 - 0.01, np.pi / 4 + 0.06,
-            r'$i^+$', ha='left', va='bottom')
+            r'$i^+$', ha='left', va='bottom', fontsize=24)
     ax.text(np.pi / 4 - 0.01, -np.pi / 4 - 0.06,
-            r'$i^-$', ha='left', va='top')
+            r'$i^-$', ha='left', va='top', fontsize=24)
 
     # --- Coordinate grid (clipped at matter polygon) ---
     t_sweep = np.linspace(-50, 50, 4000)
@@ -219,7 +246,7 @@ def _draw_collapse_background(ax, scale, grid_r_ext, grid_t_values,
             v_lab = 0.5 * (float(v1) + float(v2)) + 0.01
             if poly_path is None or not poly_path.contains_point((u_lab, v_lab)):
                 ax.text(u_lab, v_lab, t_labels[idx],
-                        fontsize=11, ha='center', va='bottom')
+                        fontsize=20, ha='center', va='bottom')
 
     # Constant-t lines — INTERIOR (Region II)
     # Always use original grid_t values; the boost transforms them naturally.
@@ -239,7 +266,7 @@ def _draw_collapse_background(ax, scale, grid_r_ext, grid_t_values,
 
 def _draw_star_surface(ax, u_pen, v_pen, u_poly, v_poly):
     """Draw the collapsing star surface and shade the matter region."""
-    ax.plot(u_pen, v_pen, 'k-', lw=2.5, zorder=5)
+    ax.plot(u_pen, v_pen, 'k-', lw=2.0, zorder=5)
     ax.fill(u_poly, v_poly, color='gray', alpha=0.3, zorder=1)
 
 
@@ -278,6 +305,7 @@ def main():
     apply_global_plot_settings(config.get('plot_settings', {}))
 
     physics = config.get('physics', {})
+    img_cfg = config.get('image', {})
     pen_cfg = config.get('penrose', {})
     geo_cfg = config.get('geodesic_library', {})
 
@@ -289,14 +317,13 @@ def main():
     t_obs = float(physics.get('t_obs', 30.0))
     r_star_initial = float(physics.get('r_star_initial', 20.0))
 
-    scale = 1.0   # Classic diagram: horizontal singularity line
-
     grid_r_ext = pen_cfg.get('grid_r_exterior')
     grid_t = pen_cfg.get('grid_t', [-10, -5, -2, 0, 2, 5, 10])
     grid_t = [float(t) for t in grid_t]
+    scale_zoomed = float(img_cfg.get('scale', 10.0))
 
     # --- Compute star surface (cycloid) ---
-    print("\nPhase 6: Collapse Penrose diagram (cycloid, scale=1)")
+    print("\nPhase 6: Collapse Penrose diagram (cycloid)")
     print(f"  r_star_initial={r_star_initial}, t_obs={t_obs}")
     r_star, v_star = _star_surface_cycloid(
         r_star_initial, r_cutoff=r_cutoff, v_horizon=0.0)
@@ -310,75 +337,120 @@ def main():
     labels_a = [_fmt(t) for t in grid_t]
     labels_b = [_fmt(t) for t in grid_t_b]
 
-    # --- Generate two separate figures ---
-    panels = [
-        (0.0, '(a) Coordinate frame',
-         'figures/penrose_collapse_a.png', grid_t, labels_a),
-        (t_obs, '(b) Observer frame (frozen star)',
-         'figures/penrose_collapse_b.png', grid_t_b, labels_b),
+    # --- Panel specs ---
+    # (t_shift, scale, grid_t_values, t_labels)
+    matter_width_factor = 0.5
+    y_bottom, y_top = -np.pi / 4 - 0.15, np.pi / 4 + 0.25
+    x_right = np.pi / 2 + 0.15
+
+    panel_specs = [
+        (0.0,   1.0,          grid_t,   labels_a),   # (a)
+        (t_obs, 1.0,          grid_t_b, labels_b),   # (b)
     ]
 
-    for t_shift, title, outpath, t_grid_values, t_lab in panels:
-        fig, ax = plt.subplots(figsize=(10, 10))
-
-        # Star surface → Penrose coords
+    def _draw_panel(ax, t_shift, scale, t_grid_values, t_lab, show_legend=False):
+        """Draw a single collapse panel on the given axes."""
         u_star_pen, v_star_pen = ef_to_compactified(
             r_star, v_star, is_v=True, scale=scale, t_shift=t_shift)
         u_star_at_sing = u_star_pen[-1]
 
-        # Build matter polygon (shading) + wider clip path (grid hiding)
-        u_poly, v_poly = _matter_polygon(u_star_pen, v_star_pen)
-        u_clip, v_clip = _clip_polygon(u_star_pen, v_star_pen)
+        u_sing, v_sing = _singularity_curve(scale, u_star_at_sing)
+        u_poly, v_poly = _matter_polygon(u_star_pen, v_star_pen, u_sing, v_sing,
+                                         width_factor=matter_width_factor)
+        u_clip, v_clip = _clip_polygon(u_star_pen, v_star_pen, u_sing, v_sing)
         clip_path = Path(np.column_stack([u_clip, v_clip]))
+        full_u_left = min(np.min(u_star_pen), u_sing[0]) - 0.05
+        u_left = u_star_at_sing - matter_width_factor * (u_star_at_sing - full_u_left)
 
-        # Background (boundary, horizon, grid — clipped at matter)
         _draw_collapse_background(ax, scale, grid_r_ext, t_grid_values,
                                   t_shift=t_shift,
                                   u_star_at_sing=u_star_at_sing,
+                                  u_left_shading=u_left,
                                   poly_path=clip_path,
                                   t_labels=t_lab,
                                   grid_t_interior=grid_t)
-
-        # Star surface + matter shading
         _draw_star_surface(ax, u_star_pen, v_star_pen, u_poly, v_poly)
+        _shade_truncated_disk(ax, r_in, r_out, t_disk, scale, t_shift=t_shift)
 
-        # Truncated disk
-        _shade_truncated_disk(ax, r_in, r_out, t_disk, scale,
-                              t_shift=t_shift)
-
-        # Observer marker
         u_obs, v_obs = schwarzschild_to_compactified(
             t_obs, r_obs, scale=scale, hemisphere='right', t_shift=t_shift)
-        ax.plot(u_obs, v_obs, 'ko', ms=6, zorder=10)
+        ax.plot(u_obs, v_obs, 'ko', ms=5, zorder=10)
         ax.annotate('Observer', (float(u_obs), float(v_obs)),
-                    textcoords='offset points', xytext=(8, 8),
-                    fontsize=10, zorder=10)
+                    xytext=(np.pi / 2, 0.25),
+                    ha='center', fontsize=26, zorder=10,
+                    arrowprops=dict(arrowstyle='simple,head_length=5,head_width=3,tail_width=0.3',
+                                    connectionstyle='arc3,rad=-0.3',
+                                    facecolor='black', edgecolor='black',
+                                    mutation_scale=2, shrinkB=8))
 
-        # Region labels
-        ax.text(0.55, 0.0, r'$\mathrm{I}$',
-                ha='center', va='center', fontsize=18)
-        ax.text(0.2, 0.32, r'$\mathrm{II}$',
-                ha='center', va='center', fontsize=18)
+        if scale == 1.0:
+            ax.text(0.85, 0.1, r'$\mathrm{I}$',
+                    ha='center', va='center', fontsize=26)
+            ax.text(0.35, 0.55, r'$\mathrm{II}$',
+                    ha='center', va='center', fontsize=26)
 
-        # Widen xlim to include star–singularity intersection point
-        x_left = min(-0.3, u_star_at_sing - 0.15)
-        ax.set_xlim(x_left, np.pi / 2 + 0.15)
-        ax.set_ylim(-np.pi / 4 - 0.15, np.pi / 4 + 0.15)
+        x_left = min(-0.3, u_left - 0.10)
+        ax.set_xlim(x_left, x_right)
+        ax.set_ylim(y_bottom, y_top)
 
-        # Legend
-        legend_handles = [
-            Patch(facecolor='gray', alpha=0.3, label='Stellar interior'),
-            Patch(facecolor='seagreen', alpha=0.2, label='Disk'),
-            Line2D([0], [0], color='black', ls='--', lw=2,
-                   label='Horizon'),
-        ]
-        ax.legend(handles=legend_handles, loc='upper right',
-                  frameon=False, fontsize=11)
+        if show_legend:
+            legend_handles = [
+                Patch(facecolor='gray', alpha=0.3, label='Stellar interior'),
+                Patch(facecolor='seagreen', alpha=0.2, label='Disk'),
+                Line2D([0], [0], color='black', ls='--', lw=2, label='Horizon'),
+            ]
+            ax.legend(handles=legend_handles, loc='upper right',
+                      bbox_to_anchor=(1.08, 1.0),
+                      frameon=False, fontsize=24,
+                      handlelength=2.0, handletextpad=0.8)
 
-        os.makedirs('figures', exist_ok=True)
-        fig.savefig(outpath, dpi=150, bbox_inches='tight')
-        plt.close(fig)
-        print(f"  Saved -> {outpath}")
+        return x_left
+
+    # --- Combined figure for panels (a) + (b) ---
+    # Pre-compute x_left per panel to set width ratios
+    x_lefts = []
+    for t_shift, scale, _, _ in panel_specs:
+        u_pre, _ = ef_to_compactified(
+            r_star, v_star, is_v=True, scale=scale, t_shift=t_shift)
+        u_at_sing = u_pre[-1]
+        u_sing_pre, _ = _singularity_curve(scale, u_at_sing)
+        full_ul = min(np.min(u_pre), u_sing_pre[0]) - 0.05
+        ul = u_at_sing - matter_width_factor * (u_at_sing - full_ul)
+        x_lefts.append(min(-0.3, ul - 0.10))
+
+    widths = [x_right - xl for xl in x_lefts]
+    y_range = y_top - y_bottom
+    fig_h = 10.0
+    total_w = fig_h * sum(widths) / y_range
+    fig, axes = plt.subplots(1, 2, figsize=(total_w, fig_h),
+                             gridspec_kw={'width_ratios': widths, 'wspace': 0.01})
+
+    for idx, (t_shift, scale, t_grid_values, t_lab) in enumerate(panel_specs):
+        _draw_panel(axes[idx], t_shift, scale, t_grid_values, t_lab,
+                    show_legend=(idx == 1))
+
+    os.makedirs('figures', exist_ok=True)
+    outpath_ab = 'figures/penrose_collapse_ab.png'
+    fig.savefig(outpath_ab, dpi=150, bbox_inches='tight')
+    plt.close(fig)
+    print(f"  Saved -> {outpath_ab}")
+
+    # --- Standalone panel (c) ---
+    t_shift_c, scale_c = t_obs, scale_zoomed
+    u_pre_c, _ = ef_to_compactified(
+        r_star, v_star, is_v=True, scale=scale_c, t_shift=t_shift_c)
+    u_at_sing_c = u_pre_c[-1]
+    u_sing_c, _ = _singularity_curve(scale_c, u_at_sing_c)
+    full_ul_c = min(np.min(u_pre_c), u_sing_c[0]) - 0.05
+    ul_c = u_at_sing_c - matter_width_factor * (u_at_sing_c - full_ul_c)
+    x_left_c = min(-0.3, ul_c - 0.10)
+    fig_w_c = fig_h * (x_right - x_left_c) / y_range
+    fig_c, ax_c = plt.subplots(figsize=(fig_w_c, fig_h))
+    _draw_panel(ax_c, t_shift_c, scale_c, grid_t_b, None)
+    outpath_c = 'figures/penrose_collapse_c.png'
+    fig_c.savefig(outpath_c, dpi=150, bbox_inches='tight')
+    plt.close(fig_c)
+    print(f"  Saved -> {outpath_c}")
 
 
 if __name__ == '__main__':
