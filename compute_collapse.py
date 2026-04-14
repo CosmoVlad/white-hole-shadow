@@ -16,7 +16,8 @@ Usage:
 import os
 
 import numpy as np
-from scipy.integrate import cumulative_trapezoid
+from scipy.integrate import cumulative_trapezoid, solve_ivp
+from scipy.interpolate import interp1d
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
@@ -25,6 +26,8 @@ from matplotlib.path import Path
 from coordinates import (schwarzschild_to_compactified, ef_to_compactified,
                          schwarzschild_to_ks, ks_to_compactified)
 from helpers import apply_global_plot_settings, load_config
+
+BCRIT = 3.0 * np.sqrt(3.0)   # critical impact parameter
 
 
 # ===================================================================
@@ -99,6 +102,195 @@ def _star_surface_cycloid(r_star_initial, r_cutoff=0.01, v_horizon=0.0):
     # Trim to r >= r_cutoff
     mask = r >= r_cutoff
     return r[mask], v[mask]
+
+
+# ===================================================================
+# Past-directed geodesics for the collapse spacetime
+# ===================================================================
+
+def _r_star(r):
+    """Tortoise coordinate r* = r + 2 ln|r/2 - 1|."""
+    return r + 2.0 * np.log(np.abs(r / 2.0 - 1.0))
+
+
+def _integrate_past_geodesic(b, r0, t_obs=0.0, lambda_max=5000.0,
+                             r_cutoff=0.01, rtol=1e-10, atol=1e-12,
+                             max_step=0.5):
+    """Integrate a null geodesic backward from the observer at t = t_obs.
+
+    Returns a list of (r_arr, coord_arr, is_v) segments covering the
+    past half only (tracing the photon's history).
+    """
+    r_escape = max(r0 * 1.1, 500.0)
+    u0 = t_obs - _r_star(r0)   # u = t - r*
+
+    def event_turning(lam, state, direction, b_):
+        r = state[0]
+        return 1.0 - (b_**2 / r**2) * (1.0 - 2.0 / r)
+    event_turning.terminal = True
+    event_turning.direction = -1  # only fire when R decreases through 0
+
+    def event_singularity(lam, state, direction, b_):
+        return state[0] - r_cutoff
+    event_singularity.terminal = True
+
+    def event_escape(lam, state, direction, b_):
+        return state[0] - r_escape
+    event_escape.terminal = True
+    event_escape.direction = 1
+
+    events = [event_turning, event_singularity, event_escape]
+
+    def deriv(lam, state, direction, b_):
+        r, coord, phi = state
+        if r < r_cutoff:
+            return [0.0, 0.0, 0.0]
+        R = max(1.0 - (b_**2 / r**2) * (1.0 - 2.0 / r), 0.0)
+        dr = -np.sqrt(R) if direction == 'in' else np.sqrt(R)
+        denom = 1.0 + np.sqrt(R)
+        dcoord = (b_**2 / r**2) / denom
+        dphi = (b_ / r**2) / denom
+        return [dr, dcoord, dphi]
+
+    segments = []
+
+    # Past half outward: observer → past
+    res_back = solve_ivp(deriv, [0, -lambda_max], [r0, u0, 0.0],
+                         args=('out', b), events=events, max_step=max_step,
+                         rtol=rtol, atol=atol)
+    segments.append((res_back.y[0], res_back.y[1], False))
+
+    # If turning point reached, continue inward (toward past null infinity).
+    # Nudge r slightly past the turning point so the integrator escapes the
+    # sqrt singularity in dr/dlambda ~ sqrt(R).
+    if res_back.status == 1 and res_back.t_events[0].size > 0:
+        rt = res_back.y[0][-1] + 1e-6
+        ut = res_back.y[1][-1]
+        phit = res_back.y[2][-1]
+        vt = ut + 2 * _r_star(rt)
+        res_back_in = solve_ivp(deriv, [0, -lambda_max], [rt, vt, phit],
+                                args=('in', b), events=events,
+                                max_step=max_step, rtol=rtol, atol=atol)
+        segments.append((res_back_in.y[0], res_back_in.y[1], True))
+
+    return segments
+
+
+def _disk_crossing_times(segments, r_in, r_out):
+    """Find Schwarzschild time at each disk crossing along a geodesic.
+
+    Returns a list of t values, one per crossing (ordered from the
+    observer backward in time).  A "crossing" is a contiguous stretch
+    where r is in [r_in, r_out]; the time recorded is the midpoint.
+    """
+    t_crossings = []
+    for r_arr, coord_arr, is_v in segments:
+        if is_v:
+            t_arr = coord_arr - _r_star(r_arr)
+        else:
+            t_arr = coord_arr + _r_star(r_arr)
+        in_disk = (r_arr >= r_in) & (r_arr <= r_out)
+        if not np.any(in_disk):
+            continue
+        # Find contiguous groups
+        diff = np.diff(in_disk.astype(int))
+        starts = np.where(diff == 1)[0] + 1
+        ends = np.where(diff == -1)[0] + 1
+        if in_disk[0]:
+            starts = np.concatenate([[0], starts])
+        if in_disk[-1]:
+            ends = np.concatenate([ends, [len(in_disk)]])
+        for s, e in zip(starts, ends):
+            t_crossings.append(np.mean(t_arr[s:e]))
+    return t_crossings
+
+
+def _truncate_at_star(segments, r_surface_of_v):
+    """Truncate geodesic segments at the collapsing star surface.
+
+    Parameters
+    ----------
+    segments : list of (r_arr, coord_arr, is_v)
+    r_surface_of_v : callable
+        Interpolator giving r_surface(v_EF) for the star surface.
+
+    Returns
+    -------
+    truncated : list of (r_arr, coord_arr, is_v)
+    hit_star : bool
+        True if the geodesic was truncated by the star surface.
+    """
+    truncated = []
+    hit_star = False
+
+    for r_arr, coord_arr, is_v in segments:
+        if hit_star:
+            break
+        if is_v:
+            # coord is v (EF ingoing time); star surface r_s(v) is defined
+            v_arr = coord_arr
+            try:
+                r_surf = r_surface_of_v(v_arr)
+            except ValueError:
+                # v outside interpolation range — keep segment as is
+                truncated.append((r_arr, coord_arr, is_v))
+                continue
+            # Geodesic hits star when r_geodesic < r_surface(v)
+            inside = r_arr < r_surf
+            if np.any(inside):
+                idx = np.argmax(inside)
+                if idx > 0:
+                    truncated.append((r_arr[:idx+1], coord_arr[:idx+1], is_v))
+                hit_star = True
+            else:
+                truncated.append((r_arr, coord_arr, is_v))
+        else:
+            # coord is u (EF outgoing); convert to v = u + 2r*
+            u_arr = coord_arr
+            v_arr = u_arr + 2.0 * _r_star(r_arr)
+            try:
+                r_surf = r_surface_of_v(v_arr)
+            except ValueError:
+                truncated.append((r_arr, coord_arr, is_v))
+                continue
+            inside = r_arr < r_surf
+            if np.any(inside):
+                idx = np.argmax(inside)
+                if idx > 0:
+                    truncated.append((r_arr[:idx+1], coord_arr[:idx+1], is_v))
+                hit_star = True
+            else:
+                truncated.append((r_arr, coord_arr, is_v))
+
+    return truncated, hit_star
+
+
+def _compute_star_gfactor(r_hit, r_star_initial, r_obs):
+    """Gravitational redshift for a photon emitted at the star surface.
+
+    For an Oppenheimer-Snyder dust shell starting from rest at R,
+    the surface 4-velocity has specific energy E = sqrt(1 - 2/R) and
+    radial velocity dr/dtau = -sqrt(2/r - 2/R).
+
+    The g-factor is g = (k_mu u^mu)_obs / (k_mu u^mu)_emit.
+    For a static observer at r_obs, g_obs = sqrt(1 - 2/r_obs).
+    For the emitter on the freely falling surface at r_hit, the
+    contraction k_mu u^mu depends on both the shell velocity and
+    the photon direction.  For a radial outgoing photon in
+    Schwarzschild coordinates:
+
+        k_mu u^mu|_emit = E / (1-2/r) - v_r / (1-2/r)
+
+    where v_r = dr/dtau < 0 for infall.
+    """
+    R = r_star_initial
+    E = np.sqrt(1.0 - 2.0 / R)
+    v_r = -np.sqrt(np.clip(2.0 / r_hit - 2.0 / R, 0.0, None))
+    f_metric = 1.0 - 2.0 / r_hit
+    # g = (observer normalization) / (emitter k·u)
+    g_obs = np.sqrt(1.0 - 2.0 / r_obs)
+    g = g_obs * f_metric / (E - v_r)
+    return g
 
 
 # ===================================================================
@@ -430,12 +622,12 @@ def main():
                     show_legend=(idx == 1))
 
     os.makedirs('figures', exist_ok=True)
-    outpath_ab = 'figures/penrose_collapse_ab.png'
+    outpath_ab = 'figures/penrose_collapse.png'
     fig.savefig(outpath_ab, dpi=150, bbox_inches='tight')
     plt.close(fig)
     print(f"  Saved -> {outpath_ab}")
 
-    # --- Standalone panel (c) ---
+    # --- Standalone panel (c) with past-directed geodesics ---
     t_shift_c, scale_c = t_obs, scale_zoomed
     u_pre_c, _ = ef_to_compactified(
         r_star, v_star, is_v=True, scale=scale_c, t_shift=t_shift_c)
@@ -447,10 +639,214 @@ def main():
     fig_w_c = fig_h * (x_right - x_left_c) / y_range
     fig_c, ax_c = plt.subplots(figsize=(fig_w_c, fig_h))
     _draw_panel(ax_c, t_shift_c, scale_c, grid_t_b, None)
-    outpath_c = 'figures/penrose_collapse_c.png'
+
+    # --- Past-directed geodesics on panel (c) ---
+    # Build star surface interpolator: r_surface(v_EF)
+    # r_star is sorted large→small, v_star is sorted small→large
+    r_surface_of_v = interp1d(v_star, r_star, kind='cubic',
+                              bounds_error=False, fill_value='extrapolate')
+
+    # Select impact parameters: disk-crossing, escaping, star-hitting
+    b_nodisk = np.sqrt(r_out**3 / (r_out - 2.0))
+    b_disk = np.concatenate([
+        BCRIT * np.array([1.01, 1.05, 1.1, 1.2]),       # near b_c (may hit star)
+        np.linspace(BCRIT * 1.3, b_nodisk * 0.99, 10),   # dense in actual disk range
+    ])
+    b_escape = np.linspace(b_nodisk * 1.01, b_nodisk * 1.15, 10)
+    b_captured = np.concatenate([
+        np.linspace(0.5, BCRIT * 0.8, 6),                   # uniform spread
+        BCRIT * np.array([0.9, 0.95, 0.99]),                 # dense near b_c
+    ])
+
+    b_all_c = np.sort(np.unique(np.concatenate([b_captured, b_disk, b_escape])))
+
+    COL_DISK = '#1a9850'     # green — disk-crossing
+    COL_ESCAPE = '#8e44ad'   # purple — escapes to I⁻
+    COL_STAR = '#e74c3c'     # red — hits star surface
+
+    print("\n  Panel (c) geodesics (past-directed):")
+    for b_val in b_all_c:
+        segments = _integrate_past_geodesic(b_val, r_obs, t_obs=t_obs,
+                                              r_cutoff=r_cutoff)
+        segs_trunc, hit_star = _truncate_at_star(segments, r_surface_of_v)
+
+        # Classification (disk crossing only counts if t >= t_disk)
+        t_crossings = _disk_crossing_times(segs_trunc, r_in, r_out)
+        crosses_disk = any(t >= t_disk for t in t_crossings)
+        escapes = False
+        for r_arr, coord_arr, is_v in segs_trunc:
+            if not is_v and np.any(r_arr > r_obs):
+                escapes = True
+
+        is_captured = b_val < BCRIT
+
+        if is_captured:
+            # Captured geodesics always shown as star-hitting (red)
+            color = COL_STAR
+            tag = 'star'
+            if hit_star:
+                last_r, last_coord, last_is_v = segs_trunc[-1]
+                r_hit = last_r[-1]
+                g = _compute_star_gfactor(r_hit, r_star_initial, r_obs)
+                tag += f'  g={float(g):.2e}'
+        elif crosses_disk:
+            color = COL_DISK
+            tag = 'disk'
+        elif hit_star and b_val <= b_nodisk:
+            color = COL_STAR
+            tag = 'star'
+            last_r, last_coord, last_is_v = segs_trunc[-1]
+            r_hit = last_r[-1]
+            g = _compute_star_gfactor(r_hit, r_star_initial, r_obs)
+            tag += f'  g={float(g):.2e}'
+        elif hit_star:
+            # Pre-collapse star aureole — skip
+            continue
+        else:
+            color = COL_ESCAPE
+            tag = 'escape'
+
+        # Plot on panel (c)
+        for r_arr, coord_arr, is_v in segs_trunc:
+            u_pen, v_pen = ef_to_compactified(
+                r_arr, coord_arr, is_v=is_v,
+                scale=scale_c, t_shift=t_shift_c)
+            ax_c.plot(u_pen, v_pen, color=color, lw=1.5, alpha=0.8, zorder=3)
+
+        print(f"    b={b_val:8.3f}  {tag}")
+
+    outpath_c = 'figures/penrose_collapse_geodesics.png'
     fig_c.savefig(outpath_c, dpi=150, bbox_inches='tight')
     plt.close(fig_c)
     print(f"  Saved -> {outpath_c}")
+
+    # --- Collapse shadow image (optional) ---
+    outpath_img = 'figures/observer_collapse_inferno.png'
+    compute_shadow = config.get('collapse', {}).get('compute_shadow', False)
+    if not compute_shadow:
+        if os.path.exists(outpath_img):
+            os.remove(outpath_img)
+            print(f"\n  Removed stale {outpath_img} (compute_shadow=false)")
+        else:
+            print("\n  Skipping collapse shadow image (compute_shadow=false)")
+        return
+
+    print("\n  Computing star surface g(b) for collapse shadow image...")
+    N_b_star = 100
+    b_star_grid = np.linspace(0.01, BCRIT * 0.999, N_b_star)
+    g_star_arr = np.full(N_b_star, np.nan)
+
+    for i, b_val in enumerate(b_star_grid):
+        segs = _integrate_past_geodesic(b_val, r_obs, t_obs=t_obs,
+                                        r_cutoff=r_cutoff)
+        segs_t, hit = _truncate_at_star(segs, r_surface_of_v)
+        if hit and len(segs_t) > 0:
+            last_r = segs_t[-1][0]
+            r_hit = last_r[-1]
+            g_star_arr[i] = _compute_star_gfactor(r_hit, r_star_initial, r_obs)
+
+    valid = np.isfinite(g_star_arr)
+    if np.any(valid):
+        g_star_interp = interp1d(b_star_grid[valid], g_star_arr[valid],
+                                 kind='cubic', bounds_error=False,
+                                 fill_value=0.0)
+        print(f"    g_star range: [{g_star_arr[valid].min():.4f}, "
+              f"{g_star_arr[valid].max():.4f}]")
+        print(f"    g^4 range: [{g_star_arr[valid].min()**4:.2e}, "
+              f"{g_star_arr[valid].max()**4:.2e}]")
+    else:
+        print("    WARNING: no geodesics hit the star surface")
+        g_star_interp = None
+
+    # Build image using existing library + camera model
+    from compute_image import (compute_observer_image, plot_observer_image,
+                               load_library)
+    import matplotlib.colors as mcolors
+
+    library = load_library('data/geodesic_library.npz')
+    Alpha, Beta, images_eternal = compute_observer_image(library, config)
+
+    # Replace white hole spot with star surface glow
+    b_grid = np.sqrt(Alpha**2 + Beta**2)
+    image_glow = np.zeros_like(Alpha)
+    if g_star_interp is not None:
+        spot_mask = b_grid < BCRIT
+        g_vals = g_star_interp(b_grid[spot_mask])
+        image_glow[spot_mask] = np.clip(g_vals, 0, None)**4
+
+    images_collapse = {k: v for k, v in images_eternal.items() if k != 'spot'}
+    images_collapse['star_glow'] = image_glow
+
+    # --- Disk time-validity: mask out crossings that occur before t_disk ---
+    disk_keys = sorted([k for k in images_collapse if k.startswith('disk_n')])
+    if disk_keys:
+        n_max = max(int(k.split('n')[1]) for k in disk_keys)
+        N_b_disk = 80
+        b_disk_grid = np.linspace(BCRIT * 1.001, b_grid.max(), N_b_disk)
+        t_cross_arr = np.full((N_b_disk, n_max + 1), np.nan)
+
+        print(f"\n  Computing disk crossing times...")
+        for i, bv in enumerate(b_disk_grid):
+            segs = _integrate_past_geodesic(bv, r_obs, t_obs=t_obs,
+                                            r_cutoff=r_cutoff,
+                                            rtol=1e-6, atol=1e-8,
+                                            max_step=1.0)
+            segs_t, hit_star = _truncate_at_star(segs, r_surface_of_v)
+            t_list = _disk_crossing_times(segs_t, r_in, r_out)
+            for n_idx, tc in enumerate(t_list[:n_max + 1]):
+                t_cross_arr[i, n_idx] = tc
+            # Star-blocked: higher-order crossings can't exist → mark masked
+            if hit_star:
+                for n_idx in range(len(t_list), n_max + 1):
+                    t_cross_arr[i, n_idx] = -np.inf
+
+        n_masked_total = 0
+        for k in disk_keys:
+            n = int(k.split('n')[1])
+            if n > n_max:
+                continue
+            col = t_cross_arr[:, n]
+            valid = ~np.isnan(col)       # include -inf (star-blocked)
+            if np.sum(valid) < 2:
+                continue
+            t_cross_interp = interp1d(b_disk_grid[valid], col[valid],
+                                      kind='linear', bounds_error=False,
+                                      fill_value=np.nan)
+            t_cross_map = t_cross_interp(b_grid)
+            too_early = t_cross_map < t_disk   # NaN → False, -inf → True
+            n_masked = np.sum(too_early & (images_collapse[k] > 0))
+            if n_masked > 0:
+                images_collapse[k][too_early] = 0.0
+                n_masked_total += n_masked
+                print(f"    {k}: masked {n_masked} pixels (crossing before t_disk={t_disk})")
+
+        if n_masked_total == 0:
+            print(f"    No disk pixels masked (all crossings after t_disk={t_disk})")
+
+    print(f"\n  Star glow: max g^4 = {image_glow.max():.2e}, "
+          f"disk max = {sum(v for k, v in images_collapse.items() if 'disk' in k).max():.2e}")
+
+    # Plot
+    image_total = sum(images_collapse.values())
+    vmax = image_total.max()
+    vmin_log = vmax * 1e-4   # deeper log range to see the faint glow
+    img_log = np.clip(image_total, vmin_log, None)
+    extent = [Alpha[0, 0], Alpha[0, -1], Beta[0, 0], Beta[-1, 0]]
+
+    fig, ax = plt.subplots(figsize=(8, 8))
+    im = ax.imshow(img_log, extent=extent, origin='lower',
+                   norm=mcolors.LogNorm(vmin=vmin_log, vmax=vmax),
+                   cmap='inferno', interpolation='bilinear', aspect='equal')
+    theta = np.linspace(0, 2 * np.pi, 300)
+    ax.plot(BCRIT * np.cos(theta), BCRIT * np.sin(theta),
+            'w--', lw=0.8, alpha=0.5)
+    ax.set_xlabel(r'$\alpha\;[M]$')
+    ax.set_ylabel(r'$\beta\;[M]$')
+    cbar = fig.colorbar(im, ax=ax, shrink=0.8, pad=0.02)
+    cbar.set_label(r'$I_\nu^{\,\mathrm{obs}}$')
+    fig.savefig(outpath_img, dpi=150, bbox_inches='tight')
+    plt.close(fig)
+    print(f"  Saved -> {outpath_img}")
 
 
 if __name__ == '__main__':

@@ -548,7 +548,7 @@ def compute_observer_image(library, config):
 
 
 def plot_observer_image(Alpha, Beta, images,
-                        filename='figures/observer_image.png',
+                        filename='figures/observer_eternal.png',
                         colormaps=None):
     """Plot and save Figure 1 (sum of all features).
 

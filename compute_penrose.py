@@ -38,7 +38,7 @@ def _integrate_ef_geodesic(b, r0, lambda_max=5000.0, r_cutoff=0.01):
     Returns a list of (r_arr, coord_arr, is_v) trajectory segments
     covering both the future and past halves of the geodesic.
     """
-    r_escape = r0 * 1.1
+    r_escape = max(r0 * 1.1, 500.0)
 
     v0 = _r_star(r0)       # t=0: v = t + r*
     u0 = -_r_star(r0)      # t=0: u = t - r*
@@ -47,6 +47,7 @@ def _integrate_ef_geodesic(b, r0, lambda_max=5000.0, r_cutoff=0.01):
         r = state[0]
         return 1.0 - (b_**2 / r**2) * (1.0 - 2.0 / r)
     event_turning.terminal = True
+    event_turning.direction = -1  # only fire when R decreases through 0
 
     def event_singularity(lam, state, direction, b_):
         return state[0] - r_cutoff
@@ -80,6 +81,7 @@ def _integrate_ef_geodesic(b, r0, lambda_max=5000.0, r_cutoff=0.01):
 
     if res_in.status == 1 and res_in.t_events[0].size > 0:
         rt, vt, phit = res_in.y[0][-1], res_in.y[1][-1], res_in.y[2][-1]
+        rt += 1e-6  # nudge past turning point to escape sqrt singularity
         ut = vt - 2 * _r_star(rt)
         res_out = solve_ivp(deriv, [0, lambda_max], [rt, ut, phit],
                             args=('out', b), events=events, max_step=0.5,
@@ -94,6 +96,7 @@ def _integrate_ef_geodesic(b, r0, lambda_max=5000.0, r_cutoff=0.01):
 
     if res_back.status == 1 and res_back.t_events[0].size > 0:
         rt, ut, phit = res_back.y[0][-1], res_back.y[1][-1], res_back.y[2][-1]
+        rt += 1e-6  # nudge past turning point to escape sqrt singularity
         vt = ut + 2 * _r_star(rt)
         res_back_in = solve_ivp(deriv, [0, -lambda_max], [rt, vt, phit],
                                 args=('in', b), events=events, max_step=0.5,
@@ -189,20 +192,22 @@ def main():
 
     # --- Geodesic colours (contrasting) ---
     COL_CAP = '#e74c3c'         # red — captured (all cross disk)
-    COL_SCAT_DISK = '#2ecc71'   # green — scattered, disk-crossing
-    COL_SCAT_FREE = '#3498db'   # blue — scattered, no disk
+    COL_SCAT_DISK = '#1a9850'   # green — scattered, disk-crossing
+    COL_SCAT_FREE = '#8e44ad'   # purple — scattered, no disk
 
     # --- Select b values along vertical cross section (alpha=0) ---
     # Captured rays
     b_cap = np.array([1.0, 2.5, 4.0, BCRIT * 0.9, BCRIT * 0.99])
 
     # Scattered rays near b_c (disk-crossing)
-    b_scat_near = BCRIT * np.array([1.01, 1.05, 1.1, 1.3, 1.8])
+    b_scat_near = BCRIT * np.array([1.01, 1.03, 1.05, 1.08, 1.1,
+                                    1.15, 1.2, 1.3, 1.5, 1.8])
 
     # Scattered rays far from b_c — need b_nodisk threshold
     # r_tp = r_out when b² = r_out³ / (r_out - 2)
     b_nodisk = np.sqrt(r_out**3 / (r_out - 2.0))
-    b_scat_far_disk = np.array([b for b in [BCRIT * 2.5, BCRIT * 3.5]
+    b_scat_far_disk = np.array([b for b in [BCRIT * 2.0, BCRIT * 2.5,
+                                            BCRIT * 3.0, BCRIT * 3.5]
                                 if b < b_nodisk])
     b_scat_far_free = np.linspace(b_nodisk * 1.1,
                                   min(alpha_max, r_obs * 0.9), 3)
@@ -232,7 +237,7 @@ def main():
 
         for r_arr, coord_arr, is_v in segments:
             diagram.add_ef_trajectory(r_arr, coord_arr, is_v=is_v,
-                                      color=color, lw=1.0, alpha=0.7)
+                                      color=color, lw=1.5, alpha=0.8)
 
         tag = 'cap' if is_captured else ('scat+disk' if disk else 'scat')
         print(f"    b={b_val:8.3f}  {tag}")
@@ -283,8 +288,8 @@ def main():
 
     # --- Save ---
     os.makedirs('figures', exist_ok=True)
-    diagram.save('figures/penrose_geodesics.png')
-    print("  Saved Figure 2 -> figures/penrose_geodesics.png")
+    diagram.save('figures/penrose_eternal_geodesics.png')
+    print("  Saved Figure 2 -> figures/penrose_eternal_geodesics.png")
 
 
 if __name__ == '__main__':
