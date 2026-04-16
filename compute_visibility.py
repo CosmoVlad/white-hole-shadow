@@ -75,25 +75,25 @@ def compute_visibility_2d(image, pixel_scale, zero_pad_factor=2):
 
 
 def azimuthal_average(freq_grid, vis_2d, n_bins=200):
-    """Azimuthally average |V(u,v)| in annular bins of q = sqrt(u²+v²).
+    """Compute sqrt(<|V|^2>) in annular bins of k = sqrt(u^2+v^2).
 
-    Returns (q_bins, vis_avg) where q_bins are bin centres.
+    Returns (k_bins, vis_rms) where k_bins are bin centres.
     """
     U, V = np.meshgrid(freq_grid, freq_grid)
     Q = np.sqrt(U**2 + V**2)
-    amp = np.abs(vis_2d)
+    amp2 = np.abs(vis_2d)**2
 
     q_max = freq_grid.max()
     bin_edges = np.linspace(0, q_max, n_bins + 1)
-    q_bins = 0.5 * (bin_edges[:-1] + bin_edges[1:])
+    k_bins = 0.5 * (bin_edges[:-1] + bin_edges[1:])
 
-    vis_avg = np.zeros(n_bins)
+    vis_rms = np.zeros(n_bins)
     for i in range(n_bins):
         mask = (Q >= bin_edges[i]) & (Q < bin_edges[i + 1])
         if np.any(mask):
-            vis_avg[i] = np.mean(amp[mask])
+            vis_rms[i] = np.sqrt(np.mean(amp2[mask]))
 
-    return q_bins, vis_avg
+    return k_bins, vis_rms
 
 
 def _decompose_polar(image, alpha, beta, n_rho=500, n_phi=360):
@@ -280,8 +280,8 @@ def _plot_visibility_profile(q_disk, avg_disk, q_full, avg_full, filename):
     # Plot disk+spot first (solid) so the dashed disk-only is visible on top
     ax.semilogy(q_full, avg_full, 'r-', lw=1.5, label='Disk + spot')
     ax.semilogy(q_disk, avg_disk, 'b--', lw=1.5, label='Disk only')
-    ax.set_xlabel(r'$q = \sqrt{u^2+v^2}\;[1/M]$')
-    ax.set_ylabel(r'$\sqrt{\langle|\tilde{V}|^2\rangle}$')
+    ax.set_xlabel(r'$k = \sqrt{u^2+v^2}\;[1/M]$')
+    ax.set_ylabel(r'$\sqrt{\langle|V|^2\rangle}$')
     ax.legend()
     ax.grid(True, which='major', ls=':', lw=0.5)
     ax.xaxis.set_ticks_position('both')
@@ -379,8 +379,8 @@ def _plot_per_feature_profile(feature_profiles, filename, config=None):
         ax.semilogy(q_spot, V_an, 'C3', lw=1.5, alpha=0.5,
                     label=r'Spot (analytical $k\,K_1$)')
 
-    ax.set_xlabel(r'$q = \sqrt{u^2+v^2}\;[1/M]$')
-    ax.set_ylabel(r'$\sqrt{\langle|\tilde{V}|^2\rangle}$')
+    ax.set_xlabel(r'$k = \sqrt{u^2+v^2}\;[1/M]$')
+    ax.set_ylabel(r'$\sqrt{\langle|V|^2\rangle}$')
     ax.legend(fontsize=11)
     ax.grid(True, which='major', ls=':', lw=0.5)
     ax.xaxis.set_ticks_position('both')
@@ -423,8 +423,8 @@ def _plot_disk_ring_profile(feature_profiles, filename):
     if cumulative is not None:
         ax.semilogy(q, cumulative, 'k-', lw=2, label=r'$n=0 + n=1$')
 
-    ax.set_xlabel(r'$q = \sqrt{u^2+v^2}\;[1/M]$')
-    ax.set_ylabel(r'$\sqrt{\langle|\tilde{V}|^2\rangle}$')
+    ax.set_xlabel(r'$k = \sqrt{u^2+v^2}\;[1/M]$')
+    ax.set_ylabel(r'$\sqrt{\langle|V|^2\rangle}$')
     ax.legend(fontsize=11)
     ax.grid(True, which='major', ls=':', lw=0.5)
     ax.xaxis.set_ticks_position('both')
