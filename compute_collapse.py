@@ -351,7 +351,7 @@ def _draw_collapse_background(ax, scale, grid_r_ext, grid_t_values,
                               t_shift=0.0, u_star_at_sing=None,
                               u_left_shading=None,
                               poly_path=None, t_labels=None, label_r=(3.0, 4.0),
-                              grid_t_interior=None):
+                              grid_t_interior=None, draw_infty_labels=True):
     """Draw right-half Penrose diamond: conformal boundary, horizon, grid.
 
     Grid lines are clipped at the matter polygon so nothing appears
@@ -381,15 +381,16 @@ def _draw_collapse_background(ax, scale, grid_r_ext, grid_t_values,
     ax.plot(u_s, v_s, color='#ff3333', lw=1.6)
 
     # Conformal infinity labels
-    ax.text(3 * np.pi / 8 + 0.05, np.pi / 8 + 0.05,
-            r'$\mathscr{I}^+$', ha='center', va='center', rotation=-45, fontsize=24)
-    ax.text(3 * np.pi / 8 + 0.05, -np.pi / 8 - 0.05,
-            r'$\mathscr{I}^-$', ha='center', va='center', rotation=45, fontsize=24)
-    ax.text(np.pi / 2 + 0.06, 0, r'$i^0$', ha='left', va='center', fontsize=24)
-    ax.text(np.pi / 4 - 0.01, np.pi / 4 + 0.06,
-            r'$i^+$', ha='left', va='bottom', fontsize=24)
-    ax.text(np.pi / 4 - 0.01, -np.pi / 4 - 0.06,
-            r'$i^-$', ha='left', va='top', fontsize=24)
+    if draw_infty_labels:
+        ax.text(3 * np.pi / 8 + 0.05, np.pi / 8 + 0.05,
+                r'$\mathscr{I}^+$', ha='center', va='center', rotation=-45, fontsize=24)
+        ax.text(3 * np.pi / 8 + 0.05, -np.pi / 8 - 0.05,
+                r'$\mathscr{I}^-$', ha='center', va='center', rotation=45, fontsize=24)
+        ax.text(np.pi / 2 + 0.06, 0, r'$i^0$', ha='left', va='center', fontsize=24)
+        ax.text(np.pi / 4 - 0.01, np.pi / 4 + 0.06,
+                r'$i^+$', ha='left', va='bottom', fontsize=24)
+        ax.text(np.pi / 4 - 0.01, -np.pi / 4 - 0.06,
+                r'$i^-$', ha='left', va='top', fontsize=24)
 
     # --- Coordinate grid (clipped at matter polygon) ---
     t_sweep = np.linspace(-50, 50, 4000)
