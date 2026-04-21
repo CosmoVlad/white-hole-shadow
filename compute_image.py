@@ -568,6 +568,11 @@ def plot_observer_image(Alpha, Beta, images,
 
     theta = np.linspace(0, 2 * np.pi, 300)
 
+    # Angular scale of 1 M on the sky for M87*: GM/c^2 = 1.477 km/Msun,
+    # M = 6.5e9 Msun, D = 16.8 Mpc = 16.8e3 * 3.086e16 km.
+    # Derived from Eq. (4) of Popov & Strokov 2021 (with corrected distance scaling).
+    MU_AS_PER_M_M87 = (1.477 * 6.5e9) / (16.8e3 * 3.086e16) * 206264806247.0  # ~3.82
+
     if colormaps is None:
         colormaps = ['inferno']
 
@@ -582,6 +587,14 @@ def plot_observer_image(Alpha, Beta, images,
                 'w--', lw=0.8, alpha=0.5)
         ax.set_xlabel(r'$\alpha\;[M]$')
         ax.set_ylabel(r'$\beta\;[M]$')
+
+        secax = ax.secondary_xaxis(
+            'top',
+            functions=(lambda a: a * MU_AS_PER_M_M87,
+                       lambda u: u / MU_AS_PER_M_M87),
+        )
+        secax.set_xlabel(r'$\alpha\;[\mu\mathrm{as}]$')
+
         cbar = fig.colorbar(im, ax=ax, shrink=0.8, pad=0.02)
         cbar.set_label(r'$I_\nu^{\,\mathrm{obs}}$')
 
