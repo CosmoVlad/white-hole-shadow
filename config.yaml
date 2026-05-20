@@ -39,3 +39,8 @@ visibility:
   zero_pad_factor: 2         # FFT zero-padding multiplier
   gaussian_blur_sigma: 0     # Gaussian blur width in pixels (0 = no blur)
   hankel_method: qdht         # Hankel transform method: 'trapezoidal' or 'qdht'
+
+physical_normalization:
+  T_e_K: 5.0e10              # RIAF electron brightness temperature [K]
+  c_R: 3.0                    # RIAF source size in units of M (R_s = c_R * M)
+  nu_obs_GHz: 230.0           # Observing frequency [GHz]

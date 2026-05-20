@@ -1,0 +1,202 @@
+"""
+Iso-flux contours at 230 GHz in the (M_9, D) plane for the RIAF disk and
+the white hole Planckian spot.  Produces the physical-normalization figure
+for Section 4.2 of Paper/white-hole.tex.
+
+Underlying physics — RIAF synchrotron (Rayleigh--Jeans) and Planckian spot
+with Wien truncation — is documented in Eqs. F_RIAF, F_spot_integral,
+F_spot_RJ, F_spot_Wien.
+"""
+
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+import astropy.units as u
+import astropy.constants as const
+
+from helpers import load_config, apply_global_plot_settings
+
+
+# ---------------------------------------------------------------------------
+# Physical constants (SI floats, via astropy)
+# ---------------------------------------------------------------------------
+
+G_SI    = const.G.si.value
+c_SI    = const.c.si.value
+h_SI    = const.h.si.value
+hbar_SI = const.hbar.si.value
+kB_SI   = const.k_B.si.value
+Msun_SI = const.M_sun.si.value
+Mpc_SI  = (1.0 * u.Mpc).to(u.m).value
+
+l_P_SI  = np.sqrt(hbar_SI * G_SI / c_SI**3)
+T_P_SI  = np.sqrt(hbar_SI * c_SI**5 / G_SI) / kB_SI
+
+SQRT3 = np.sqrt(3.0)
+
+
+# ---------------------------------------------------------------------------
+# Flux formulas (SI, W/m^2/Hz)
+# ---------------------------------------------------------------------------
+
+def F_nu_RIAF_SI(M9, T_e, c_R, nu, D):
+    """RIAF synchrotron flux in the Rayleigh-Jeans limit (Eq. F_RIAF)."""
+    M_kg = M9 * 1e9 * Msun_SI
+    M_len = G_SI * M_kg / c_SI**2
+    R_s = c_R * M_len
+    B_RJ = 2.0 * kB_SI * T_e * nu**2 / c_SI**2
+    return B_RJ * np.pi * R_s**2 / D**2
+
+
+def _B_nu_planck(nu_Hz, T_K):
+    T = np.asarray(T_K, dtype=float)
+    nu = np.asarray(nu_Hz, dtype=float)
+    x = h_SI * nu / (kB_SI * np.maximum(T, 1e-30))
+    return (2.0 * h_SI * nu**3 / c_SI**2) / np.expm1(np.clip(x, 1e-300, 700.0))
+
+
+def F_nu_spot_SI(M9, nu, D, n_b=8000):
+    """White hole Planckian spot flux (Eq. F_spot_integral), observer at infinity."""
+    M_kg = M9 * 1e9 * Msun_SI
+    M_len = G_SI * M_kg / c_SI**2
+    r_min = (48.0 ** (1.0 / 6.0)) * (M_len ** (1.0 / 3.0)) * (l_P_SI ** (2.0 / 3.0))
+
+    u_grid = np.linspace(0.0, 3.0 * SQRT3, n_b)
+    b_grid = u_grid * M_len
+    A = 1.0 / (2.0 * M_len / r_min - 1.0)
+    g_spot = 1.0 / np.sqrt(A + (b_grid / r_min) ** 2)
+    nu_em = nu / np.maximum(g_spot, 1e-300)
+    I_nu_obs = (g_spot ** 3) * _B_nu_planck(nu_em, T_P_SI)
+
+    integrand = I_nu_obs * (2.0 * np.pi * b_grid * M_len / D**2)
+    return np.trapz(integrand, u_grid)
+
+
+# ---------------------------------------------------------------------------
+# Figure
+# ---------------------------------------------------------------------------
+
+def plot_isoflux(config):
+    norm = config.get('physical_normalization', {})
+    T_e    = float(norm.get('T_e_K',      5.0e10))
+    c_R    = float(norm.get('c_R',        3.0))
+    nu_GHz = float(norm.get('nu_obs_GHz', 230.0))
+    nu_obs = (nu_GHz * u.GHz).to(u.Hz).value
+
+    M9_arr = np.logspace(-4.5, 2.0, 400)
+
+    F0_RIAF_Jy     = F_nu_RIAF_SI(1.0, T_e, c_R, nu_obs, Mpc_SI) * 1e26
+    F_spot_1Mpc_Jy = np.array(
+        [F_nu_spot_SI(m, nu_obs, Mpc_SI) for m in M9_arr]
+    ) * 1e26
+
+    fig, ax = plt.subplots(figsize=(9.0, 7.0))
+    xlim = (1e-4, 1e2)
+    ylim = (1e-4, 1e4)
+
+    # RIAF iso-flux contours: D = M9 * sqrt(F0 / F)
+    riaf_levels = [1e-6, 1e-3, 1e0, 1e3]
+    riaf_names  = [r'1$\,\mu$Jy', r'1$\,$mJy', r'1$\,$Jy', r'1$\,$kJy']
+    riaf_styles = [':', '-.', '--', '-']
+    riaf_lbl_M9 = [3e-4, 3e-3, 3e-2, 3e-1]
+    for F_lev, name, ls, m_lbl in zip(riaf_levels, riaf_names, riaf_styles, riaf_lbl_M9):
+        D_line = M9_arr * np.sqrt(F0_RIAF_Jy / F_lev)
+        mask = (D_line >= ylim[0]) & (D_line <= ylim[1])
+        if np.any(mask):
+            ax.loglog(M9_arr[mask], D_line[mask],
+                      color='steelblue', lw=1.8, ls=ls)
+            D_at_lbl = m_lbl * np.sqrt(F0_RIAF_Jy / F_lev)
+            if ylim[0] <= D_at_lbl <= ylim[1]:
+                ax.text(m_lbl, D_at_lbl * 1.4, name, color='steelblue',
+                        fontsize=10, rotation=42, ha='center', va='bottom',
+                        fontweight='bold',
+                        bbox=dict(fc='white', ec='none', alpha=0.7, pad=1))
+
+    # Spot iso-flux contours: D = sqrt(F_spot(M9, 1Mpc) / F)
+    spot_levels = [1e-15, 1e-12, 1e-9, 1e-6]
+    spot_names  = [r'1$\,$fJy', r'1$\,$pJy', r'1$\,$nJy', r'1$\,\mu$Jy']
+    spot_styles = [':', '-.', '--', '-']
+    spot_lbl_M9 = [3e-1, 3e0, 3e1, 3e1]
+    for F_lev, name, ls, m_lbl in zip(spot_levels, spot_names, spot_styles, spot_lbl_M9):
+        D_line = np.sqrt(np.maximum(F_spot_1Mpc_Jy, 0.0) / F_lev)
+        mask = ((D_line >= ylim[0]) & (D_line <= ylim[1])
+                & (M9_arr >= xlim[0]) & (M9_arr <= xlim[1]))
+        if np.any(mask):
+            ax.loglog(M9_arr[mask], D_line[mask],
+                      color='crimson', lw=1.8, ls=ls)
+            idx = np.argmin(np.abs(np.log10(M9_arr) - np.log10(m_lbl)))
+            D_at_lbl = D_line[idx]
+            if ylim[0] <= D_at_lbl <= ylim[1] and xlim[0] <= m_lbl <= xlim[1]:
+                ax.text(m_lbl, D_at_lbl * 1.4, name, color='crimson',
+                        fontsize=10, rotation=15, ha='center', va='bottom',
+                        fontweight='bold',
+                        bbox=dict(fc='white', ec='none', alpha=0.7, pad=1))
+
+    # Component labels
+    T_e_exp = int(np.log10(T_e))
+    T_e_coeff = T_e / 10**T_e_exp
+    if T_e_coeff == 1.0:
+        riaf_label = rf'RIAF ($T_e = 10^{{{T_e_exp}}}\,$K)'
+    else:
+        riaf_label = rf'RIAF ($T_e = {T_e_coeff:.0f}\times 10^{{{T_e_exp}}}\,$K)'
+    ax.text(0.03, 0.97, riaf_label,
+            transform=ax.transAxes, color='steelblue',
+            fontsize=12, fontweight='bold', va='top')
+    ax.text(0.03, 0.91, 'White hole spot',
+            transform=ax.transAxes, color='crimson',
+            fontsize=12, fontweight='bold', va='top')
+
+    # Targets
+    targets = [
+        ( 6.5,      16.9,    r'M87$^\star$',                (12,   8)),
+        ( 4.15e-3,  8.178e-3, r'Sgr A$^\star$ (8.2 kpc)',     (12, -10)),
+    ]
+    for M9, D_pos, label, xy_off in targets:
+        ax.plot(M9, D_pos, '*', color='gold', ms=22, mec='k', mew=1.0, zorder=10)
+        ax.annotate(label, (M9, D_pos), xytext=xy_off,
+                    textcoords='offset points', fontsize=14, fontweight='bold')
+
+    ax.set_xlabel(r'$M_9 = M / 10^{9}\,M_\odot$')
+    ax.set_ylabel(r'$D$ [Mpc]')
+    ax.set_xlim(xlim)
+    ax.set_ylim(ylim)
+
+    ax.grid(True, which='major', linestyle=':', linewidth=1.0)
+    ax.grid(True, which='minor', linestyle=':', linewidth=0.4, alpha=0.5)
+    ax.xaxis.set_ticks_position('both')
+    ax.yaxis.set_ticks_position('both')
+    ax.tick_params('both', length=4, width=0.6, which='major',
+                   direction='in', pad=6)
+    ax.tick_params('both', length=2, width=0.4, which='minor',
+                   direction='in')
+
+    fig.tight_layout()
+    out_dir = 'figures'
+    os.makedirs(out_dir, exist_ok=True)
+    out_path = os.path.join(out_dir, f'flux_isoflux_{int(nu_GHz)}GHz.png')
+    fig.savefig(out_path, dpi=150, bbox_inches='tight')
+    print(f'Saved: {out_path}')
+
+    # Diagnostic numbers for the paper's M87* and Sgr A* claims
+    print()
+    print(f'  nu = {nu_GHz:.1f} GHz,  T_e = {T_e:.2e} K,  c_R = {c_R}')
+    print()
+    for M9, D_pos, label, _ in targets:
+        D_m = D_pos * Mpc_SI
+        F_R = F_nu_RIAF_SI(M9, T_e, c_R, nu_obs, D_m) * 1e26
+        F_S = F_nu_spot_SI(M9, nu_obs, D_m) * 1e26
+        clean = label.replace(r'$^\star$', '*').split('(')[0].strip()
+        print(f'  {clean:<8s} (M_9={M9:.3g}, D={D_pos:.3g} Mpc):')
+        print(f'      F_RIAF = {F_R:.3e} Jy')
+        print(f'      F_spot = {F_S:.3e} Jy')
+        print(f'      Ratio  = {F_S/F_R:.3e}')
+
+
+def main():
+    config = load_config()
+    apply_global_plot_settings(config.get('plot_settings', {}))
+    plot_isoflux(config)
+
+
+if __name__ == '__main__':
+    main()
