@@ -22,10 +22,12 @@ import os
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
+from matplotlib.ticker import FixedLocator, NullLocator, FuncFormatter
 import astropy.units as u
 import astropy.constants as const
 
 from helpers import load_config, apply_global_plot_settings
+from planck_integrals import planck_xdx_integral
 
 
 # ---------------------------------------------------------------------------
@@ -42,50 +44,52 @@ Mpc_SI  = (1.0 * u.Mpc).to(u.m).value
 
 l_P_SI  = np.sqrt(hbar_SI * G_SI / c_SI**3)
 T_P_SI  = np.sqrt(hbar_SI * c_SI**5 / G_SI) / kB_SI
+EV_PER_K = const.k_B.to('eV/K').value     # 8.617e-5 eV/K
+T_P_eV   = T_P_SI * EV_PER_K              # ~1.22e28 eV
 SQRT3 = np.sqrt(3.0)
 
 
-def B_nu_planck(nu_Hz, T_K):
-    """Full Planck spectrum, overflow-safe."""
-    T = np.asarray(T_K, dtype=float)
-    nu = np.asarray(nu_Hz, dtype=float)
-    x = h_SI * nu / (kB_SI * np.maximum(T, 1e-30))
-    return (2.0 * h_SI * nu**3 / c_SI**2) / np.expm1(np.clip(x, 1e-300, 700.0))
+def F_nu_spot_general(r_m_over_M, T_K, M_len, D, nu):
+    """
+    Spot flux in Jy for arbitrary (r_m/M, T) at fixed (M, D, nu).
 
-
-def F_nu_spot_general(r_m_over_M, T_K, M_len, D, nu, n_b=2000):
-    """Spot flux in Jy for arbitrary (r_m/M, T) at fixed (M, D, nu)."""
+    Uses the dimensionless reduction
+        F_nu = (4 pi nu kB^2 T^2 r_m^2) / (h c^2 D^2)
+               * int_{x_0}^{x_c} x / (exp(x) - 1) dx,
+    with x = h nu / (g k_B T),  alpha = h nu / (k_B T),
+        x_0 = alpha sqrt(A),  x_c = alpha sqrt(A + (b_c/r_m)^2),
+        A = 1 / (2/r_m - 1).
+    The integral is evaluated by Taylor-root + Wien-tail (planck_integrals).
+    """
     if r_m_over_M <= 0 or r_m_over_M >= 2:
         return 1e-50
 
     r_m = r_m_over_M * M_len
     b_c = 3.0 * SQRT3 * M_len
 
-    log_b_min = np.log10(r_m) - 2.0
-    log_b_max = np.log10(b_c)
-    b_grid = np.logspace(log_b_min, log_b_max, n_b)
-
     A = 1.0 / (2.0 / r_m_over_M - 1.0)
-    g_spot = 1.0 / np.sqrt(A + (b_grid / r_m) ** 2)
+    alpha = h_SI * nu / (kB_SI * max(T_K, 1e-30))
+    x0 = alpha * np.sqrt(A)
+    xc = alpha * np.sqrt(A + (b_c / r_m) ** 2)
 
-    nu_em = nu / np.maximum(g_spot, 1e-300)
-    I_nu_obs = g_spot**3 * B_nu_planck(nu_em, T_K)
-
-    integrand = I_nu_obs * 2.0 * np.pi * b_grid
-    F = np.trapz(integrand, b_grid) / D**2
+    integral = planck_xdx_integral(x0, xc)
+    prefactor = 4.0 * np.pi * nu * kB_SI**2 * T_K**2 * r_m**2 / (h_SI * c_SI**2 * D**2)
+    F = prefactor * integral
     return max(F * 1e26, 1e-50)
 
 
-def compute_F_grid(M_solar, D_Mpc, nu_GHz, log_rm_arr, log_T_arr):
+def compute_F_grid(M_solar, D_Mpc, nu_GHz, log_rm_arr, log_E_arr):
+    """T-axis is in eV; convert to K when calling F_nu_spot_general."""
     M_len = G_SI * M_solar * Msun_SI / c_SI**2
     D_SI = D_Mpc * Mpc_SI
     nu_obs = nu_GHz * 1e9
 
-    F_grid = np.zeros((len(log_T_arr), len(log_rm_arr)))
-    for i, lT in enumerate(log_T_arr):
+    F_grid = np.zeros((len(log_E_arr), len(log_rm_arr)))
+    for i, lE in enumerate(log_E_arr):
+        T_K = (10 ** lE) / EV_PER_K
         for j, lr in enumerate(log_rm_arr):
             F_grid[i, j] = F_nu_spot_general(
-                10**lr, 10**lT, M_len, D_SI, nu_obs
+                10**lr, T_K, M_len, D_SI, nu_obs
             )
     rm_planck_over_M = 48 ** (1 / 6) * (l_P_SI / M_len) ** (2 / 3)
     return F_grid, rm_planck_over_M
@@ -108,22 +112,32 @@ def plot_constraints(config):
     M87  = {'M_solar': 6.5e9,   'D_Mpc': 16.8,     'label': r'M87$^\star$'}
     SgrA = {'M_solar': 4.15e6,  'D_Mpc': 8.178e-3, 'label': r'Sgr A$^\star$'}
 
-    # Grid: r_m/M in (10^-35, ~2), T in (10^5, 10^33) K.
-    log_rm_arr = np.linspace(-35, np.log10(1.9), 70)
-    log_T_arr  = np.linspace(5, 33, 55)
+    # Non-uniform r_m grid:
+    #   bulk      -- uniform log r_m from 10^-35 up to 1,
+    #   horizon   -- uniform log(2 - r_m) from 1 down to 10^-8, i.e.,
+    #                r_m in (1, 1.99999999), resolving the upward bend as
+    #                r_m -> 2 driven by the spot's vanishing angular size.
+    log_rm_bulk = np.linspace(-35, 0.0, 60)
+    log_eps     = np.linspace(0.0, -8.0, 60)  # log10(2 - r_m)
+    log_rm_near = np.log10(2.0 - 10**log_eps)
+    log_rm_arr  = np.sort(np.unique(np.concatenate([log_rm_bulk, log_rm_near])))
+    log_E_arr   = np.linspace(0, 29, 59)       # T in eV (k_B = 1 convention)
 
     F_M87,  rm_planck_M87  = compute_F_grid(
-        M87['M_solar'], M87['D_Mpc'], nu_GHz, log_rm_arr, log_T_arr
+        M87['M_solar'], M87['D_Mpc'], nu_GHz, log_rm_arr, log_E_arr
     )
     F_SgrA, rm_planck_SgrA = compute_F_grid(
-        SgrA['M_solar'], SgrA['D_Mpc'], nu_GHz, log_rm_arr, log_T_arr
+        SgrA['M_solar'], SgrA['D_Mpc'], nu_GHz, log_rm_arr, log_E_arr
     )
 
     # Linear-value grids for use with log-scale axes.
     rm_arr = 10**log_rm_arr
-    T_arr  = 10**log_T_arr
+    T_arr  = 10**log_E_arr                     # eV
 
-    fig, ax = plt.subplots(figsize=(8, 5))
+    fig = plt.figure(figsize=(11.0, 5.0))
+    gs = fig.add_gridspec(1, 2, width_ratios=[8.0, 2.6], wspace=0.05)
+    ax = fig.add_subplot(gs[0, 0])
+    ax_zoom = fig.add_subplot(gs[0, 1])
 
     # Iso-flux contour levels, separated by three decades.
     levels_Jy = [1e-6, 1e-3, 1, 1e3]
@@ -140,7 +154,7 @@ def plot_constraints(config):
 
     ax.set_xscale('log')
     ax.set_yscale('log')
-    ax.set_xlim(rm_arr[0], rm_arr[-1])
+    ax.set_xlim(rm_arr[0], 2.0)
     ax.set_ylim(T_arr[0], T_arr[-1])
 
     # Horizon reference line (no annotation text).
@@ -152,7 +166,7 @@ def plot_constraints(config):
         (rm_planck_M87,  'crimson'),
         (rm_planck_SgrA, 'steelblue'),
     ]:
-        ax.plot(rm_planck, T_P_SI, marker='*',
+        ax.plot(rm_planck, T_P_eV, marker='*',
                 markerfacecolor=color, markeredgecolor=color,
                 ms=14, linestyle='None', zorder=10)
 
@@ -161,7 +175,9 @@ def plot_constraints(config):
     # observer annotations, scaled down (mutation_scale = 1.5).  Both arrows
     # curve the same way (negative rad) for a hand-drawn look; lengths,
     # curvatures, and clearances are deliberately slightly asymmetric.
-    label_pos = (10**-30.5, 10**28.0)
+    # Place the "Planck-star" text ~4 dex below T_P_eV (same relative offset
+    # as before in K), so the arrow geometry is preserved.
+    label_pos = (10**-30.5, 10**24.0)
     ax.text(label_pos[0], label_pos[1], 'Planck-star',
             ha='center', va='center', fontsize=13, zorder=11)
     # Start points lifted slightly above the label and offset left/right.
@@ -172,11 +188,11 @@ def plot_constraints(config):
         facecolor='black', edgecolor='black',
         mutation_scale=1.5,
     )
-    ax.annotate('', xy=(rm_planck_M87, T_P_SI), xytext=left_start,
+    ax.annotate('', xy=(rm_planck_M87, T_P_eV), xytext=left_start,
                 arrowprops=dict(arrowprops_common,
                                 shrinkA=4, shrinkB=11,
                                 connectionstyle='arc3,rad=+0.55'))
-    ax.annotate('', xy=(rm_planck_SgrA, T_P_SI), xytext=right_start,
+    ax.annotate('', xy=(rm_planck_SgrA, T_P_eV), xytext=right_start,
                 arrowprops=dict(arrowprops_common,
                                 shrinkA=4, shrinkB=9,
                                 connectionstyle='arc3,rad=+0.35'))
@@ -192,28 +208,39 @@ def plot_constraints(config):
     ax.legend(handles=legend_handles, loc='lower left')
 
     ax.set_xlabel(r'$r_m\;[M]$')
-    ax.set_ylabel(r'$T\;[\mathrm{K}]$')
+    ax.set_ylabel(r'$T\;[\mathrm{eV}]$')
 
     ax.grid(True, which='major', linestyle=':', linewidth=1.0)
     ax.xaxis.set_ticks_position('both')
     ax.yaxis.set_ticks_position('both')
     ax.tick_params('both', length=3, width=0.5, which='both',
                    direction='in', pad=10)
+    # x-ticks at step 10^5, rightmost tick at 10^0.  The 10^0 label is
+    # hidden because the same value is the leftmost tick of the zoom
+    # panel; we draw a single shared label centred in the gap below.
+    def _hide_log10_zero(x, pos):
+        if abs(np.log10(x)) < 0.01:
+            return ''
+        return rf'$10^{{{int(round(np.log10(x)))}}}$'
 
-    # Inline contour labels on both M87 and Sgr A* lines, placed manually so
-    # that consecutive labels are perpendicular projections of each other
-    # (shift by 1.5 decades in both log r_m and log T per 3-decade flux step,
-    # exact in the RJ regime where the iso-flux contours satisfy
-    # T*r_m = const).  A white bounding box masks the part of either contour
-    # passing under the label, leaving a clean visual break in both lines.
+    ax.xaxis.set_major_locator(FixedLocator(np.logspace(-35, 0, 8)))
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.xaxis.set_major_formatter(FuncFormatter(_hide_log10_zero))
+    # y-ticks at step 5 dex, plus a one-off marker at 10^28 eV (~ T_P).
+    y_ticks_eV = [10.0 ** k for k in range(0, 26, 5)] + [1e28]
+    ax.yaxis.set_major_locator(FixedLocator(y_ticks_eV))
+
+    # Inline contour labels: diagonal walk down the contours (step +1.5 in
+    # log r_m and -4.5 in log T per 1000x flux step), anchored on the
+    # 1 kJy contour at (-10, 23.74).
     fig.canvas.draw()
     line_angle = loglog_line_angle(ax, slope=-1.0)
 
-    # Anchor: 1 kJy M87 contour at (log_rm, log_T) = (-10, 23.74).  Per
-    # step, shift right and down by (+1.5, -4.5) so each label sits on the
-    # next lower-flux contour and the labels visually walk down the figure
-    # (lower T, higher r_m) along the contour direction.
-    log_rm0, log_T0 = -10.0, 23.74
+    # Anchor on the 1 kJy contour: in eV units the RJ relation log T + log r_m
+    # = const has const = -10.74 - log10(EV_PER_K) ~= -10.74 + 4.06 = -6.67.
+    # So the kJy contour at log_rm = -10 sits at log T = 3 - (-10) - (-6.67)
+    # ~= 19.68 in eV (i.e., 4.06 dex below the K value of 23.74).
+    log_rm0, log_T0 = -10.0, 23.74 + np.log10(EV_PER_K)
     label_positions = [
         (log_rm0 + 4.5, log_T0 - 13.5),  # 1 uJy
         (log_rm0 + 3.0, log_T0 -  9.0),  # 1 mJy
@@ -226,6 +253,78 @@ def plot_constraints(config):
                 rotation=line_angle, rotation_mode='anchor', fontsize=14,
                 bbox=dict(facecolor='white', edgecolor='none',
                           alpha=1.0, pad=3))
+
+    # Truncate the main panel at r_m = 1: the bending region (r_m in
+    # [1, 2)) is shown in the zoom panel only.
+    ax.set_xlim(rm_arr[0], 1.0)
+
+    # Zoom panel: r_m in [1, 2), plotted as x = sqrt(2 - r_m) on log scale
+    # with the axis inverted so that r_m increases left-to-right in both
+    # panels.  On these coordinates the asymptote T ~ 1/sqrt(2 - r_m)
+    # appears as a straight line.
+    rm_mask = (rm_arr >= 1.0) & (rm_arr < 2.0)
+    rm_zoom_data = rm_arr[rm_mask]
+    eps_zoom = 2.0 - rm_zoom_data
+    order = np.argsort(eps_zoom)
+    x_zoom = np.sqrt(eps_zoom[order])
+    F_M87_zoom  = F_M87[:,  rm_mask][:, order]
+    F_SgrA_zoom = F_SgrA[:, rm_mask][:, order]
+
+    ax_zoom.contour(x_zoom, T_arr, F_M87_zoom, levels=levels_Jy,
+                    colors='crimson', linewidths=2.0, linestyles='solid')
+    ax_zoom.contour(x_zoom, T_arr, F_SgrA_zoom, levels=levels_Jy,
+                    colors='steelblue', linewidths=2.0, linestyles='dashed')
+    ax_zoom.set_xscale('log')
+    ax_zoom.set_yscale('log')
+    x_min = np.sqrt(2.0 - rm_arr[-1])     # closest grid point to horizon
+    ax_zoom.set_xlim(1.0, x_min)          # inverted: r_m grows left-to-right
+    ax_zoom.set_ylim(T_arr[0], T_arr[-1])
+    ax_zoom.set_xlabel(r'$\sqrt{2 - r_m}$', labelpad=2)
+    ax_zoom.tick_params('both', length=3, width=0.5, which='both',
+                        direction='in', pad=10, labelleft=False)
+    ax_zoom.xaxis.set_ticks_position('both')
+    ax_zoom.yaxis.set_ticks_position('both')
+    ax_zoom.xaxis.set_major_locator(FixedLocator([1.0, 1e-2, 1e-4]))
+    ax_zoom.xaxis.set_minor_locator(NullLocator())
+    ax_zoom.xaxis.set_major_formatter(FuncFormatter(_hide_log10_zero))
+    ax_zoom.yaxis.set_major_locator(FixedLocator(y_ticks_eV))
+    ax_zoom.grid(True, which='major', linestyle=':', linewidth=1.0)
+
+    # Torn-paper edge: hide the inner spines and draw matching wavy lines
+    # on the right edge of the main panel and the left edge of the zoom
+    # panel.  Both edges are drawn in figure-fraction coordinates with
+    # the same oscillation profile, so the two tears have identical
+    # physical amplitude (despite the panels having different widths)
+    # and look like complementary halves of one tear.
+    ax.spines['right'].set_visible(False)
+    ax.tick_params(right=False)
+    ax_zoom.spines['left'].set_visible(False)
+    ax_zoom.tick_params(left=False)
+
+    fig.canvas.draw()
+    pos_main = ax.get_position()
+    pos_zoom = ax_zoom.get_position()
+
+    n_wave = 800
+    t = np.linspace(0.0, 1.0, n_wave)
+    amp = 0.005   # figure-fraction
+    osc = amp * (np.sin(2*np.pi*7*t)
+                 + 0.50 * np.sin(2*np.pi*11.3*t + 0.7))
+    y_fig = pos_main.y0 + t * (pos_main.y1 - pos_main.y0)
+    for x_anchor in [pos_main.x1, pos_zoom.x0]:
+        fig.add_artist(Line2D(x_anchor + osc, y_fig,
+                              transform=fig.transFigure,
+                              color='black', linewidth=1.0,
+                              clip_on=False, zorder=5))
+
+    # Shared $10^0$ tick label centred in the gap between the panels.
+    # Aligned vertically with the tick labels (pad=10 on both axes ->
+    # ~13 pt below the axes; at fig height 5 in this is ~0.036 fig-frac).
+    fontsize = plt.rcParams['xtick.labelsize']
+    fig.text(0.5 * (pos_main.x1 + pos_zoom.x0),
+             pos_main.y0 - 0.036,
+             r'$10^{0}$',
+             ha='center', va='top', fontsize=fontsize)
 
     out_dir = 'figures'
     os.makedirs(out_dir, exist_ok=True)

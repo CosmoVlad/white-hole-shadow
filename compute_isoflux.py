@@ -15,6 +15,7 @@ import astropy.units as u
 import astropy.constants as const
 
 from helpers import load_config, apply_global_plot_settings
+from planck_integrals import planck_xdx_integral
 
 
 # ---------------------------------------------------------------------------
@@ -48,28 +49,27 @@ def F_nu_RIAF_SI(M9, T_e, c_R, nu, D):
     return B_RJ * np.pi * R_s**2 / D**2
 
 
-def _B_nu_planck(nu_Hz, T_K):
-    T = np.asarray(T_K, dtype=float)
-    nu = np.asarray(nu_Hz, dtype=float)
-    x = h_SI * nu / (kB_SI * np.maximum(T, 1e-30))
-    return (2.0 * h_SI * nu**3 / c_SI**2) / np.expm1(np.clip(x, 1e-300, 700.0))
-
-
-def F_nu_spot_SI(M9, nu, D, n_b=8000):
-    """White hole Planckian spot flux (Eq. F_spot_integral), observer at infinity."""
+def F_nu_spot_SI(M9, nu, D):
+    """
+    White hole Planckian spot flux at the Planck-star radius r_m, observed
+    from infinity.  Dimensionless reduction (see Eq. F_spot_integral and
+    planck_integrals.planck_xdx_integral): the integrand g^3 B_nu(nu/g, T)
+    b db becomes (2 h nu^3 / c^2) (r_m^2 / alpha^2) x / (exp(x) - 1) dx
+    after change of variable to x = h nu / (g k_B T).
+    """
     M_kg = M9 * 1e9 * Msun_SI
     M_len = G_SI * M_kg / c_SI**2
     r_min = (48.0 ** (1.0 / 6.0)) * (M_len ** (1.0 / 3.0)) * (l_P_SI ** (2.0 / 3.0))
+    b_c = 3.0 * SQRT3 * M_len
 
-    u_grid = np.linspace(0.0, 3.0 * SQRT3, n_b)
-    b_grid = u_grid * M_len
     A = 1.0 / (2.0 * M_len / r_min - 1.0)
-    g_spot = 1.0 / np.sqrt(A + (b_grid / r_min) ** 2)
-    nu_em = nu / np.maximum(g_spot, 1e-300)
-    I_nu_obs = (g_spot ** 3) * _B_nu_planck(nu_em, T_P_SI)
+    alpha = h_SI * nu / (kB_SI * T_P_SI)
+    x0 = alpha * np.sqrt(A)
+    xc = alpha * np.sqrt(A + (b_c / r_min) ** 2)
 
-    integrand = I_nu_obs * (2.0 * np.pi * b_grid * M_len / D**2)
-    return np.trapz(integrand, u_grid)
+    integral = planck_xdx_integral(x0, xc)
+    prefactor = 4.0 * np.pi * nu * kB_SI**2 * T_P_SI**2 * r_min**2 / (h_SI * c_SI**2 * D**2)
+    return prefactor * integral
 
 
 # ---------------------------------------------------------------------------
@@ -135,12 +135,9 @@ def plot_isoflux(config):
 
     # Component legend.  Each handle is a stack of the three line styles in
     # the source colour (custom handler).
-    T_e_exp = int(np.log10(T_e))
-    T_e_coeff = T_e / 10**T_e_exp
-    if T_e_coeff == 1.0:
-        riaf_label = rf'RIAF ($T_e = 10^{{{T_e_exp}}}\,$K)'
-    else:
-        riaf_label = rf'RIAF ($T_e = {T_e_coeff:.0f}\times 10^{{{T_e_exp}}}\,$K)'
+    # Display T_e in energy units (k_B = 1 convention).  Round to MeV.
+    T_e_MeV = T_e * kB_SI / (const.e.si.value * 1e6)  # K -> MeV
+    riaf_label = rf'RIAF ($T_e \approx {T_e_MeV:.0f}\,$MeV)'
 
     class _StackedLines:
         def __init__(self, color, linestyles, linewidth=1.6):
