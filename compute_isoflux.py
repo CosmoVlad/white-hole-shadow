@@ -84,85 +84,112 @@ def plot_isoflux(config):
     nu_obs = (nu_GHz * u.GHz).to(u.Hz).value
 
     M9_arr = np.logspace(-4.5, 2.0, 400)
+    M_arr  = M9_arr * 1e9  # mass in solar units for plotting
 
     F0_RIAF_Jy     = F_nu_RIAF_SI(1.0, T_e, c_R, nu_obs, Mpc_SI) * 1e26
     F_spot_1Mpc_Jy = np.array(
         [F_nu_spot_SI(m, nu_obs, Mpc_SI) for m in M9_arr]
     ) * 1e26
 
-    fig, ax = plt.subplots(figsize=(9.0, 7.0))
-    xlim = (1e-4, 1e2)
+    fig, ax = plt.subplots(figsize=(8.0, 7.0))
+    xlim = (1e5, 1e11)   # mass in solar units
     ylim = (1e-4, 1e4)
 
-    # RIAF iso-flux contours: D = M9 * sqrt(F0 / F)
-    riaf_levels = [1e-6, 1e-3, 1e0, 1e3]
-    riaf_names  = [r'1$\,\mu$Jy', r'1$\,$mJy', r'1$\,$Jy', r'1$\,$kJy']
-    riaf_styles = [':', '-.', '--', '-']
-    riaf_lbl_M9 = [3e-4, 3e-3, 3e-2, 3e-1]
-    for F_lev, name, ls, m_lbl in zip(riaf_levels, riaf_names, riaf_styles, riaf_lbl_M9):
+    # RIAF iso-flux contours: D = M9 * sqrt(F0 / F), plotted vs M in M_sun
+    riaf_levels = [1e-3, 1e0, 1e3]
+    riaf_names  = [r'1$\,$mJy', r'1$\,$Jy', r'1$\,$kJy']
+    riaf_styles = ['-.', '--', '-']
+    riaf_lbl_M  = [3e6, 3e7, 3e8]  # M in M_sun
+    for F_lev, name, ls, m_lbl in zip(riaf_levels, riaf_names, riaf_styles, riaf_lbl_M):
         D_line = M9_arr * np.sqrt(F0_RIAF_Jy / F_lev)
         mask = (D_line >= ylim[0]) & (D_line <= ylim[1])
         if np.any(mask):
-            ax.loglog(M9_arr[mask], D_line[mask],
+            ax.loglog(M_arr[mask], D_line[mask],
                       color='steelblue', lw=1.8, ls=ls)
-            D_at_lbl = m_lbl * np.sqrt(F0_RIAF_Jy / F_lev)
+            D_at_lbl = (m_lbl / 1e9) * np.sqrt(F0_RIAF_Jy / F_lev)
             if ylim[0] <= D_at_lbl <= ylim[1]:
                 ax.text(m_lbl, D_at_lbl * 1.4, name, color='steelblue',
-                        fontsize=10, rotation=42, ha='center', va='bottom',
+                        fontsize=14, rotation=42, ha='center', va='bottom',
                         fontweight='bold',
                         bbox=dict(fc='white', ec='none', alpha=0.7, pad=1))
 
     # Spot iso-flux contours: D = sqrt(F_spot(M9, 1Mpc) / F)
-    spot_levels = [1e-15, 1e-12, 1e-9, 1e-6]
-    spot_names  = [r'1$\,$fJy', r'1$\,$pJy', r'1$\,$nJy', r'1$\,\mu$Jy']
-    spot_styles = [':', '-.', '--', '-']
-    spot_lbl_M9 = [3e-1, 3e0, 3e1, 3e1]
-    for F_lev, name, ls, m_lbl in zip(spot_levels, spot_names, spot_styles, spot_lbl_M9):
+    spot_levels = [1e-12, 1e-9, 1e-6]
+    spot_names  = [r'1$\,$pJy', r'1$\,$nJy', r'1$\,\mu$Jy']
+    spot_styles = ['-.', '--', '-']
+    spot_lbl_M  = [3e9, 3e10, 3e10]  # M in M_sun
+    for F_lev, name, ls, m_lbl in zip(spot_levels, spot_names, spot_styles, spot_lbl_M):
         D_line = np.sqrt(np.maximum(F_spot_1Mpc_Jy, 0.0) / F_lev)
         mask = ((D_line >= ylim[0]) & (D_line <= ylim[1])
-                & (M9_arr >= xlim[0]) & (M9_arr <= xlim[1]))
+                & (M_arr >= xlim[0]) & (M_arr <= xlim[1]))
         if np.any(mask):
-            ax.loglog(M9_arr[mask], D_line[mask],
+            ax.loglog(M_arr[mask], D_line[mask],
                       color='crimson', lw=1.8, ls=ls)
-            idx = np.argmin(np.abs(np.log10(M9_arr) - np.log10(m_lbl)))
+            idx = np.argmin(np.abs(np.log10(M_arr) - np.log10(m_lbl)))
             D_at_lbl = D_line[idx]
             if ylim[0] <= D_at_lbl <= ylim[1] and xlim[0] <= m_lbl <= xlim[1]:
                 ax.text(m_lbl, D_at_lbl * 1.4, name, color='crimson',
-                        fontsize=10, rotation=15, ha='center', va='bottom',
+                        fontsize=14, rotation=15, ha='center', va='bottom',
                         fontweight='bold',
                         bbox=dict(fc='white', ec='none', alpha=0.7, pad=1))
 
-    # Component labels
+    # Component legend.  Each handle is a stack of the three line styles in
+    # the source colour (custom handler).
     T_e_exp = int(np.log10(T_e))
     T_e_coeff = T_e / 10**T_e_exp
     if T_e_coeff == 1.0:
         riaf_label = rf'RIAF ($T_e = 10^{{{T_e_exp}}}\,$K)'
     else:
         riaf_label = rf'RIAF ($T_e = {T_e_coeff:.0f}\times 10^{{{T_e_exp}}}\,$K)'
-    ax.text(0.03, 0.97, riaf_label,
-            transform=ax.transAxes, color='steelblue',
-            fontsize=12, fontweight='bold', va='top')
-    ax.text(0.03, 0.91, 'White hole spot',
-            transform=ax.transAxes, color='crimson',
-            fontsize=12, fontweight='bold', va='top')
 
-    # Targets
+    class _StackedLines:
+        def __init__(self, color, linestyles, linewidth=1.6):
+            self.color = color
+            self.linestyles = linestyles
+            self.linewidth = linewidth
+
+    from matplotlib.legend_handler import HandlerBase
+    from matplotlib.lines import Line2D as _L2D
+
+    class _StackedHandler(HandlerBase):
+        def create_artists(self, legend, orig_handle, xdescent, ydescent,
+                           width, height, fontsize, trans):
+            n = len(orig_handle.linestyles)
+            return [
+                _L2D([-xdescent, width - xdescent],
+                     [height * (i + 0.5) / n - ydescent] * 2,
+                     linestyle=ls, color=orig_handle.color,
+                     linewidth=orig_handle.linewidth, transform=trans)
+                for i, ls in enumerate(orig_handle.linestyles)
+            ]
+
+    riaf_handle = _StackedLines('steelblue', riaf_styles)
+    spot_handle = _StackedLines('crimson',   spot_styles)
+    ax.legend(
+        [riaf_handle, spot_handle],
+        [riaf_label, 'White hole spot'],
+        handler_map={
+            _StackedLines: _StackedHandler(),
+        },
+        loc='upper left', frameon=True, handlelength=2.6, handleheight=2.2,
+    )
+
+    # Targets (M in M_sun, D in Mpc)
     targets = [
-        ( 6.5,      16.9,    r'M87$^\star$',                (12,   8)),
-        ( 4.15e-3,  8.178e-3, r'Sgr A$^\star$ (8.2 kpc)',     (12, -10)),
+        ( 6.5e9,    16.9,     r'M87$^\star$',                (12,   8)),
+        ( 4.15e6,   8.178e-3, r'Sgr A$^\star$ (8.2 kpc)',     (12, -10)),
     ]
-    for M9, D_pos, label, xy_off in targets:
-        ax.plot(M9, D_pos, '*', color='gold', ms=22, mec='k', mew=1.0, zorder=10)
-        ax.annotate(label, (M9, D_pos), xytext=xy_off,
+    for M_t, D_pos, label, xy_off in targets:
+        ax.plot(M_t, D_pos, '*', color='gold', ms=22, mec='k', mew=1.0, zorder=10)
+        ax.annotate(label, (M_t, D_pos), xytext=xy_off,
                     textcoords='offset points', fontsize=14, fontweight='bold')
 
-    ax.set_xlabel(r'$M_9 = M / 10^{9}\,M_\odot$')
+    ax.set_xlabel(r'$M\;[M_\odot]$')
     ax.set_ylabel(r'$D$ [Mpc]')
     ax.set_xlim(xlim)
     ax.set_ylim(ylim)
 
     ax.grid(True, which='major', linestyle=':', linewidth=1.0)
-    ax.grid(True, which='minor', linestyle=':', linewidth=0.4, alpha=0.5)
     ax.xaxis.set_ticks_position('both')
     ax.yaxis.set_ticks_position('both')
     ax.tick_params('both', length=4, width=0.6, which='major',
@@ -181,12 +208,13 @@ def plot_isoflux(config):
     print()
     print(f'  nu = {nu_GHz:.1f} GHz,  T_e = {T_e:.2e} K,  c_R = {c_R}')
     print()
-    for M9, D_pos, label, _ in targets:
+    for M_t, D_pos, label, _ in targets:
+        M9 = M_t / 1e9
         D_m = D_pos * Mpc_SI
         F_R = F_nu_RIAF_SI(M9, T_e, c_R, nu_obs, D_m) * 1e26
         F_S = F_nu_spot_SI(M9, nu_obs, D_m) * 1e26
         clean = label.replace(r'$^\star$', '*').split('(')[0].strip()
-        print(f'  {clean:<8s} (M_9={M9:.3g}, D={D_pos:.3g} Mpc):')
+        print(f'  {clean:<8s} (M={M_t:.3g} M_sun, D={D_pos:.3g} Mpc):')
         print(f'      F_RIAF = {F_R:.3e} Jy')
         print(f'      F_spot = {F_S:.3e} Jy')
         print(f'      Ratio  = {F_S/F_R:.3e}')

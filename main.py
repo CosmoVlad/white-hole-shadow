@@ -16,16 +16,18 @@ import compute_penrose
 import compute_visibility
 import compute_collapse
 import compute_isoflux
+import compute_constraints
 
 STAGES = {
-    'image':      compute_image.main,
-    'penrose':    compute_penrose.main,
-    'visibility': compute_visibility.main,
-    'collapse':   compute_collapse.main,
-    'isoflux':    compute_isoflux.main,
+    'image':       compute_image.main,
+    'penrose':     compute_penrose.main,
+    'visibility':  compute_visibility.main,
+    'collapse':    compute_collapse.main,
+    'isoflux':     compute_isoflux.main,
+    'constraints': compute_constraints.main,
 }
 
-ALL_ORDER = ['image', 'penrose', 'visibility', 'isoflux']  # collapse excluded by default
+ALL_ORDER = ['image', 'penrose', 'visibility', 'isoflux', 'constraints']  # collapse excluded by default
 
 
 def main():
