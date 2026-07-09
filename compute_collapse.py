@@ -629,7 +629,10 @@ def main():
     print(f"  Saved -> {outpath_ab}")
 
     # --- Standalone panel (c) with past-directed geodesics ---
-    t_shift_c, scale_c = t_obs, scale_zoomed
+    # Unshifted frame (t_shift = 0): the geodesic classes fan out legibly and
+    # the stellar surface stays manifestly timelike; the observer-adapted
+    # (shifted) frame is illustrated at S = 1 by panels (a)+(b) instead.
+    t_shift_c, scale_c = 0.0, scale_zoomed
     u_pre_c, _ = ef_to_compactified(
         r_star, v_star, is_v=True, scale=scale_c, t_shift=t_shift_c)
     u_at_sing_c = u_pre_c[-1]

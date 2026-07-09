@@ -45,16 +45,50 @@ def _annotate_observer(ax, xy, xytext, label, rad=-0.3):
                 arrowprops=arrowprops)
 
 
+def _shade_rmin(ax, r_min, scale, hemispheres=('right', 'left'), u_min=None):
+    """Shade the r < r_min region adjacent to the singularities.
+
+    Constant-r curves are Killing orbits, so the shaded loci are independent
+    of any time translation.  *u_min* clips the shading for the collapse
+    panel, where only the singularity segment to the future of the stellar
+    surface survives.
+    """
+    t_sweep = np.linspace(-50, 50, 4000)
+    r_sing = 1e-4  # proxy for r = 0
+
+    for hemisphere in hemispheres:
+        u_rm, v_rm = schwarzschild_to_compactified(
+            t_sweep, np.full_like(t_sweep, r_min),
+            scale=scale, hemisphere=hemisphere)
+        U_s, V_s = schwarzschild_to_ks(
+            t_sweep, np.full_like(t_sweep, r_sing), hemisphere=hemisphere)
+        u_s, v_s = ks_to_compactified(U_s, V_s, scale=scale)
+
+        if u_min is not None:
+            mask_rm = u_rm >= u_min
+            mask_s = u_s >= u_min
+            u_rm, v_rm = u_rm[mask_rm], v_rm[mask_rm]
+            u_s, v_s = u_s[mask_s], v_s[mask_s]
+
+        u_poly = np.concatenate([u_rm, u_s[::-1]])
+        v_poly = np.concatenate([v_rm, v_s[::-1]])
+        ax.fill(u_poly, v_poly, color='gray', alpha=0.25, zorder=0)
+
+
 # =====================================================================
 # Eternal panel
 # =====================================================================
 
 def _draw_eternal_panel(ax, scale, grid_r_exterior, grid_r_interior, grid_t,
-                        r_close, r_distant, x_right_pad):
+                        r_close, r_distant, x_right_pad, r_min=None):
     """Four-region Penrose diagram, no disk or geodesics, two observers."""
     t_sweep = np.linspace(-15, 15, 2000)
     t_raw = np.linspace(-15, 15, 1000)
     r_sing = np.zeros_like(t_raw)
+
+    # Near-singularity r < r_min shading (Regions II and IV)
+    if r_min is not None:
+        _shade_rmin(ax, r_min, scale)
 
     # Singularities
     for hemisphere in ('right', 'left'):
@@ -149,10 +183,10 @@ def _draw_eternal_panel(ax, scale, grid_r_exterior, grid_r_interior, grid_t,
     x_text = np.pi / 2 + 0.22
     _annotate_observer(ax, (float(u_c), float(v_c)),
                        (x_text, 0.55),
-                       rf'$r_0 = {int(r_close)}\,M$', rad=0.35)
+                       rf'$r_0 = {int(r_close)}$', rad=0.35)
     _annotate_observer(ax, (float(u_d), float(v_d)),
                        (x_text, -0.55),
-                       rf'$r_0 = {int(r_distant)}\,M$', rad=-0.35)
+                       rf'$r_0 = {int(r_distant)}$', rad=-0.35)
 
     ax.set_aspect('equal')
     ax.axis('off')
@@ -165,7 +199,7 @@ def _draw_eternal_panel(ax, scale, grid_r_exterior, grid_r_interior, grid_t,
 
 def _draw_collapse_panel(ax, scale, t_shift, r_star_initial, r_cutoff,
                          grid_r_ext, grid_t, r_close, r_distant,
-                         x_right_pad):
+                         x_right_pad, r_min=None):
     """Collapse Penrose diagram, no disk, two observers."""
     matter_width_factor = 0.5
 
@@ -174,6 +208,11 @@ def _draw_collapse_panel(ax, scale, t_shift, r_star_initial, r_cutoff,
     u_star_pen, v_star_pen = ef_to_compactified(r_star, v_star, is_v=True,
                                                 scale=scale, t_shift=t_shift)
     u_star_at_sing = u_star_pen[-1]
+
+    # Near-singularity r < r_min shading (surviving BH segment only)
+    if r_min is not None:
+        _shade_rmin(ax, r_min, scale, hemispheres=('right',),
+                    u_min=u_star_at_sing)
 
     u_sing, v_sing = _singularity_curve(scale, u_star_at_sing)
     u_poly, v_poly = _matter_polygon(u_star_pen, v_star_pen, u_sing, v_sing,
@@ -228,10 +267,10 @@ def _draw_collapse_panel(ax, scale, t_shift, r_star_initial, r_cutoff,
     x_text = np.pi / 2 + 0.20
     _annotate_observer(ax, (float(u_c), float(v_c)),
                        (x_text, 0.42),
-                       rf'$r_0 = {int(r_close)}\,M$', rad=0.35)
+                       rf'$r_0 = {int(r_close)}$', rad=0.35)
     _annotate_observer(ax, (float(u_d), float(v_d)),
                        (x_text, -0.42),
-                       rf'$r_0 = {int(r_distant)}\,M$', rad=-0.35)
+                       rf'$r_0 = {int(r_distant)}$', rad=-0.35)
 
     ax.set_aspect('equal')
     ax.axis('off')
@@ -253,7 +292,8 @@ def main():
     geo_cfg = config.get('geodesic_library', {})
 
     r_close = 5.0
-    r_distant = 20.0
+    r_distant = 12.0
+    r_min = float(physics.get('r_min', 0.5))
     r_star_initial = float(physics.get('r_star_initial', 20.0))
     r_cutoff = float(geo_cfg.get('r_cutoff', 0.01))
 
@@ -296,14 +336,14 @@ def main():
                         grid_r_interior=grid_r_int,
                         grid_t=grid_t,
                         r_close=r_close, r_distant=r_distant,
-                        x_right_pad=x_right_pad)
+                        x_right_pad=x_right_pad, r_min=r_min)
     axes[0].set_ylim(y_bottom, y_top)
 
     _draw_collapse_panel(axes[1], scale=1.0, t_shift=0.0,
                          r_star_initial=r_star_initial, r_cutoff=r_cutoff,
                          grid_r_ext=grid_r_ext, grid_t=grid_t,
                          r_close=r_close, r_distant=r_distant,
-                         x_right_pad=x_right_pad)
+                         x_right_pad=x_right_pad, r_min=r_min)
     axes[1].set_ylim(y_bottom, y_top)
 
     os.makedirs('figures', exist_ok=True)
