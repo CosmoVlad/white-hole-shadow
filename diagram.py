@@ -90,11 +90,11 @@ class PenroseDiagram:
 
         U_sing_bh, V_sing_bh = schwarzschild_to_ks(t_raw, r_sing, hemisphere='right')
         u_orig_bh, v_orig_bh = ks_to_compactified(U_sing_bh, V_sing_bh, scale=self.scale)
-        self.line_sing, = self.ax.plot(u_orig_bh, v_orig_bh, color='#ff3333', linewidth=1.6, label=r'Singularity ($r=0$)')
+        self.line_sing, = self.ax.plot(u_orig_bh, v_orig_bh, color='#0066ff', linewidth=2.0, label=r'Singularity ($r=0$)')
 
         U_sing_wh, V_sing_wh = schwarzschild_to_ks(t_raw, r_sing, hemisphere='left')
         u_orig_wh, v_orig_wh = ks_to_compactified(U_sing_wh, V_sing_wh, scale=self.scale)
-        self.line_sing_wh, = self.ax.plot(u_orig_wh, v_orig_wh, color='#ff3333', linewidth=1.6)
+        self.line_sing_wh, = self.ax.plot(u_orig_wh, v_orig_wh, color='#0066ff', linewidth=2.0)
 
         U_horiz = np.linspace(-1000, 1000, 2000)
         uh1, vh1 = ks_to_compactified(U_horiz, U_horiz, scale=self.scale)
@@ -242,8 +242,8 @@ class KruskalDiagram:
         U_jag_bh, V_jag_bh = generate_jagged_line(U_sing, V_bh, amplitude=0.15, points=300)
         U_jag_wh, V_jag_wh = generate_jagged_line(U_sing, V_wh, amplitude=0.15, points=300)
         
-        self.line_sing, = self.ax.plot(U_jag_bh, V_jag_bh, color='#ff3333', linewidth=1.6, label=r'Singularity ($r=0$)')
-        self.ax.plot(U_jag_wh, V_jag_wh, color='#ff3333', linewidth=1.6)
+        self.line_sing, = self.ax.plot(U_jag_bh, V_jag_bh, color='#0066ff', linewidth=2.0, label=r'Singularity ($r=0$)')
+        self.ax.plot(U_jag_wh, V_jag_wh, color='#0066ff', linewidth=2.0)
         
         U_horiz = np.array([-self.uv_limit*2, self.uv_limit*2])
         self.ax.plot(U_horiz, U_horiz, color='black', linestyle='--', linewidth=1.6, label=r'Horizons ($r=2M$)')

@@ -31,6 +31,7 @@ image:
   scale: 10.0                   # Penrose diagram compactification scale factor (read by compute_penrose.py)
 
 penrose:
+  r_min: 0.8                    # Display value for Sec 2 Penrose figures only (reconcile with physics.r_min at final polish)
   grid_r_exterior: [2.1, 2.5, 3, 4, 6, 10, 20, 50]    # constant-r lines in Region I
   grid_r_interior: [0.2, 0.8, 1.5, 1.9]               # constant-r lines in Regions II & IV
   grid_t: [-5, -2, 0, 2, 5]                  # constant-t lines

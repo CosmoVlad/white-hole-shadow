@@ -378,7 +378,7 @@ def _draw_collapse_background(ax, scale, grid_r_ext, grid_t_values,
     if u_star_at_sing is not None:
         mask = u_s >= u_star_at_sing
         u_s, v_s = u_s[mask], v_s[mask]
-    ax.plot(u_s, v_s, color='#ff3333', lw=1.6)
+    ax.plot(u_s, v_s, color='#0066ff', lw=2.0)
 
     # Conformal infinity labels
     if draw_infty_labels:
@@ -514,6 +514,7 @@ def main():
     grid_t = pen_cfg.get('grid_t', [-10, -5, -2, 0, 2, 5, 10])
     grid_t = [float(t) for t in grid_t]
     scale_zoomed = float(img_cfg.get('scale', 10.0))
+    r_min_disp = float(pen_cfg.get('r_min', physics.get('r_min', 0.5)))
 
     # --- Compute star surface (cycloid) ---
     print("\nPhase 6: Collapse Penrose diagram (cycloid)")
@@ -565,11 +566,19 @@ def main():
         _draw_star_surface(ax, u_star_pen, v_star_pen, u_poly, v_poly)
         _shade_truncated_disk(ax, r_in, r_out, t_disk, scale, t_shift=t_shift)
 
+        # Surface r = r_min (blue, surviving BH segment only)
+        t_sw = np.linspace(-50, 50, 4000)
+        u_rm, v_rm = schwarzschild_to_compactified(
+            t_sw, np.full_like(t_sw, r_min_disp),
+            scale=scale, hemisphere='right', t_shift=t_shift)
+        m = u_rm >= u_star_at_sing
+        ax.plot(u_rm[m], v_rm[m], color='#0066ff', lw=2.0, zorder=3)
+
         u_obs, v_obs = schwarzschild_to_compactified(
             t_obs, r_obs, scale=scale, hemisphere='right', t_shift=t_shift)
         ax.plot(u_obs, v_obs, 'ko', ms=5, zorder=10)
         ax.annotate('Observer', (float(u_obs), float(v_obs)),
-                    xytext=(np.pi / 2, 0.25),
+                    xytext=(np.pi / 2, float(v_obs) + 0.25),
                     ha='center', fontsize=26, zorder=10,
                     arrowprops=dict(arrowstyle='simple,head_length=5,head_width=3,tail_width=0.3',
                                     connectionstyle='arc3,rad=-0.3',

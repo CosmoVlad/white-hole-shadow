@@ -45,34 +45,24 @@ def _annotate_observer(ax, xy, xytext, label, rad=-0.3):
                 arrowprops=arrowprops)
 
 
-def _shade_rmin(ax, r_min, scale, hemispheres=('right', 'left'), u_min=None):
-    """Shade the r < r_min region adjacent to the singularities.
+def _plot_rmin(ax, r_min, scale, hemispheres=('right', 'left'), u_min=None):
+    """Draw the surface r = r_min as a blue line matching the singularity.
 
-    Constant-r curves are Killing orbits, so the shaded loci are independent
-    of any time translation.  *u_min* clips the shading for the collapse
-    panel, where only the singularity segment to the future of the stellar
-    surface survives.
+    Constant-r curves are Killing orbits, so the loci are independent of any
+    time translation.  *u_min* clips the line for the collapse panel, where
+    only the singularity segment to the future of the stellar surface
+    survives.
     """
     t_sweep = np.linspace(-50, 50, 4000)
-    r_sing = 1e-4  # proxy for r = 0
 
     for hemisphere in hemispheres:
         u_rm, v_rm = schwarzschild_to_compactified(
             t_sweep, np.full_like(t_sweep, r_min),
             scale=scale, hemisphere=hemisphere)
-        U_s, V_s = schwarzschild_to_ks(
-            t_sweep, np.full_like(t_sweep, r_sing), hemisphere=hemisphere)
-        u_s, v_s = ks_to_compactified(U_s, V_s, scale=scale)
-
         if u_min is not None:
             mask_rm = u_rm >= u_min
-            mask_s = u_s >= u_min
             u_rm, v_rm = u_rm[mask_rm], v_rm[mask_rm]
-            u_s, v_s = u_s[mask_s], v_s[mask_s]
-
-        u_poly = np.concatenate([u_rm, u_s[::-1]])
-        v_poly = np.concatenate([v_rm, v_s[::-1]])
-        ax.fill(u_poly, v_poly, color='gray', alpha=0.25, zorder=0)
+        ax.plot(u_rm, v_rm, color='#0066ff', linewidth=2.0, zorder=3)
 
 
 # =====================================================================
@@ -86,15 +76,15 @@ def _draw_eternal_panel(ax, scale, grid_r_exterior, grid_r_interior, grid_t,
     t_raw = np.linspace(-15, 15, 1000)
     r_sing = np.zeros_like(t_raw)
 
-    # Near-singularity r < r_min shading (Regions II and IV)
+    # Emitting surface r = r_min (Regions II and IV)
     if r_min is not None:
-        _shade_rmin(ax, r_min, scale)
+        _plot_rmin(ax, r_min, scale)
 
     # Singularities
     for hemisphere in ('right', 'left'):
         U, V = schwarzschild_to_ks(t_raw, r_sing, hemisphere=hemisphere)
         u, v = ks_to_compactified(U, V, scale=scale)
-        ax.plot(u, v, color='#ff3333', linewidth=LW_BDY, zorder=3)
+        ax.plot(u, v, color='#0066ff', linewidth=2.0, zorder=3)
 
     # Horizons
     U_horiz = np.linspace(-1000, 1000, 2000)
@@ -209,10 +199,10 @@ def _draw_collapse_panel(ax, scale, t_shift, r_star_initial, r_cutoff,
                                                 scale=scale, t_shift=t_shift)
     u_star_at_sing = u_star_pen[-1]
 
-    # Near-singularity r < r_min shading (surviving BH segment only)
+    # Surface r = r_min (surviving BH segment only)
     if r_min is not None:
-        _shade_rmin(ax, r_min, scale, hemispheres=('right',),
-                    u_min=u_star_at_sing)
+        _plot_rmin(ax, r_min, scale, hemispheres=('right',),
+                   u_min=u_star_at_sing)
 
     u_sing, v_sing = _singularity_curve(scale, u_star_at_sing)
     u_poly, v_poly = _matter_polygon(u_star_pen, v_star_pen, u_sing, v_sing,
@@ -293,7 +283,7 @@ def main():
 
     r_close = 5.0
     r_distant = 12.0
-    r_min = float(physics.get('r_min', 0.5))
+    r_min = float(pen_cfg.get('r_min', physics.get('r_min', 0.5)))
     r_star_initial = float(physics.get('r_star_initial', 20.0))
     r_cutoff = float(geo_cfg.get('r_cutoff', 0.01))
 

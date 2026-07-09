@@ -119,25 +119,14 @@ def _crosses_disk(segments, r_in, r_out):
 # ===================================================================
 
 def _shade_singularity(ax, r_min, scale):
-    """Shade the r < r_min region adjacent to both singularities."""
+    """Draw the surface r = r_min as a blue line matching the singularity."""
     t_sweep = np.linspace(-50, 50, 4000)
-    r_sing = 1e-4  # proxy for r=0
 
-    for hemisphere, label in [('right', 'BH'), ('left', 'WH')]:
-        # r = r_min curve
+    for hemisphere in ('right', 'left'):
         u_rm, v_rm = schwarzschild_to_compactified(
             t_sweep, np.full_like(t_sweep, r_min),
             scale=scale, hemisphere=hemisphere)
-
-        # r ≈ 0 curve (singularity boundary)
-        U_s, V_s = schwarzschild_to_ks(
-            t_sweep, np.full_like(t_sweep, r_sing), hemisphere=hemisphere)
-        u_s, v_s = ks_to_compactified(U_s, V_s, scale=scale)
-
-        # Polygon: r_min curve forward, singularity curve backward
-        u_poly = np.concatenate([u_rm, u_s[::-1]])
-        v_poly = np.concatenate([v_rm, v_s[::-1]])
-        ax.fill(u_poly, v_poly, color='gray', alpha=0.25, zorder=0)
+        ax.plot(u_rm, v_rm, color='#0066ff', lw=2.0, zorder=3)
 
 
 def _shade_disk_annulus(ax, r_in, r_out, scale):
@@ -168,17 +157,17 @@ def main():
     img_cfg = config.get('image', {})
     geo_cfg = config.get('geodesic_library', {})
 
+    pen_cfg = config.get('penrose', {})
     r_obs = float(physics.get('r_observer', 500.0))
     r_in = float(physics.get('r_in', 6.0))
     r_out = float(physics.get('r_out', 30.0))
-    r_min = float(physics.get('r_min', 1.0))
+    r_min = float(pen_cfg.get('r_min', physics.get('r_min', 1.0)))
     r_cutoff = float(geo_cfg.get('r_cutoff', 0.01))
     scale = float(img_cfg.get('scale', 2.0))
     fov_bcrit = float(img_cfg.get('fov_bcrit', 4.0))
     alpha_max = fov_bcrit * BCRIT
 
     # --- Set up diagram ---
-    pen_cfg = config.get('penrose', {})
     diagram = PenroseDiagram(
         scale=scale,
         grid_r_exterior=pen_cfg.get('grid_r_exterior'),
@@ -265,26 +254,10 @@ def main():
                                 facecolor='black', edgecolor='black',
                                 mutation_scale=2, shrinkB=8))
 
-    # --- Legend ---
-    from matplotlib.lines import Line2D
-    from matplotlib.patches import Patch
-
+    # --- No legend: the caption carries the color coding ---
     old_legend = ax.get_legend()
     if old_legend is not None:
         old_legend.remove()
-
-    legend_handles = [
-        Patch(facecolor='gray', alpha=0.3,
-              label=r'$r < r_{\rm min}$'),
-        Patch(facecolor='seagreen', alpha=0.2,
-              label='Disk'),
-        Line2D([0], [0], color='black', ls='--', lw=1.6,
-               label='Horizons'),
-    ]
-    ax.legend(handles=legend_handles,
-              loc='upper right', bbox_to_anchor=(1.08, 1.0),
-              frameon=False, fontsize=16,
-              handlelength=2.0, handletextpad=0.8)
 
     # --- Save ---
     os.makedirs('figures', exist_ok=True)
