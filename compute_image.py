@@ -1,5 +1,5 @@
 """
-Phases 2+3: 1D Geodesic Library and Observer-Sky Image (Figure 1)
+Phases 2+3: 1D Geodesic Library and Observer-Sky Image
 
 Phase 2 — Builds the 1D geodesic library: integrates the orbital-plane
 equation dr/dPhi for a dense array of impact parameters b, computes
@@ -11,7 +11,8 @@ Phase 3 — Assembles the Luminet-method observer-sky image: camera model,
 spherical trigonometric projection, emission-radius interpolation, disk
 brightness (g^4 flux density convention) with Doppler shift, and
 white-hole bright spot.  Saves per-feature images (spot, disk_n0,
-disk_n1, ...) for independent visibility analysis.  Produces Figure 1.
+disk_n1, ...) for independent visibility analysis.  Produces
+figures/observer_eternal_*.png.
 
 Usage:
     python compute_image.py
@@ -202,11 +203,11 @@ def build_geodesic_library(config):
 
 
 # ===================================================================
-# g-factor functions (Appendix C)
+# g-factor functions (paper Section 3)
 # ===================================================================
 
 def g_disk(r_emit, b_phi, r_observer):
-    """Disk g-factor (Appendix C, Eq. C.6).
+    """Disk g-factor (paper eq:g_disk_body).
 
     g = sqrt(1-3/r) / [sqrt(1-2/r_obs) * (1 - b_phi * Omega(r))]
 
@@ -219,7 +220,7 @@ def g_disk(r_emit, b_phi, r_observer):
 
 
 def g_spot(b, r_min, r_observer):
-    """Spot g-factor (Appendix C, Eq. C.5).
+    """Spot g-factor (paper eq:g_spot_body).
 
     g = [sqrt(1-2/r_obs) * sqrt(1/(2/r_min - 1) + b^2/r_min^2)]^{-1}
 
@@ -395,7 +396,7 @@ def save_library(library, path='data/geodesic_library.npz'):
 
 
 # ===================================================================
-# Phase 3: Observer-sky image (Figure 1)
+# Phase 3: Observer-sky image
 # ===================================================================
 
 def load_library(path='data/geodesic_library.npz'):
@@ -456,9 +457,9 @@ def build_r_interpolator(library, n_crossings=5):
 def compute_observer_image(library, config):
     """Compute the Luminet-style observer-sky image.
 
-    Camera model, spherical trig projection (Appendix D),
-    emission-radius interpolation, disk brightness with g-factors
-    (Appendix C), and white-hole bright spot.
+    Camera model, spherical trig projection, emission-radius
+    interpolation, disk brightness with g-factors, and white-hole
+    bright spot.
 
     Returns (Alpha, Beta, images) where images is a dict mapping
     feature names ('spot', 'disk_n0', 'disk_n1', ...) to 2D arrays.
@@ -488,9 +489,9 @@ def compute_observer_image(library, config):
     Alpha, Beta = np.meshgrid(alpha_1d, beta_1d)
     b_grid = np.sqrt(Alpha**2 + Beta**2)
 
-    # --- 3.2: Spherical trigonometric projection (Eq. D.5) ---
-    psi = np.arctan2(Alpha, Beta)                        # Eq. D.3
-    Phi_0 = np.arctan2(-1.0 / np.tan(iota), np.cos(psi))  # Eq. D.5
+    # --- 3.2: Spherical trigonometric projection (eq:Phi0_body) ---
+    psi = np.arctan2(Alpha, Beta)                        # screen position angle
+    Phi_0 = np.arctan2(-1.0 / np.tan(iota), np.cos(psi))  # eq:Phi0_body (raw branch)
     Phi_0 = np.where(Phi_0 < 0, Phi_0 + np.pi, Phi_0)  # first crossing > 0
 
     # --- Build r(b, Phi) interpolator ---
@@ -517,8 +518,8 @@ def compute_observer_image(library, config):
             continue
 
         r_e = r_emit[hit]
-        b_phi = alpha_flat[hit] * np.sin(iota)         # Eq. D.4
-        g = g_disk(r_e, b_phi, r_obs)                  # Eq. C.6
+        b_phi = alpha_flat[hit] * np.sin(iota)         # signed; eq:g_disk_body
+        g = g_disk(r_e, b_phi, r_obs)
 
         # Flux density ∝ g^4 (specific intensity g^3 × bandwidth factor g)
         flux = g**4
@@ -533,7 +534,7 @@ def compute_observer_image(library, config):
 
         print(f"    n={n}: {np.sum(hit)} pixels, max I={flux.max():.4f}")
 
-    # --- 3.5: White hole bright spot (Eq. C.5) ---
+    # --- 3.5: White hole bright spot (eq:g_spot_body) ---
     image_spot = np.zeros((N_pix, N_pix))
     spot_mask = b_grid < BCRIT
     if np.any(spot_mask):
@@ -550,7 +551,7 @@ def compute_observer_image(library, config):
 def plot_observer_image(Alpha, Beta, images,
                         filename='figures/observer_eternal.png',
                         colormaps=None):
-    """Plot and save Figure 1 (sum of all features).
+    """Plot and save the combined observer-sky image (sum of all features).
 
     If *colormaps* is given (list of cmap names), produces one log-scale
     file per cmap.  Otherwise produces the default inferno.
@@ -583,8 +584,6 @@ def plot_observer_image(Alpha, Beta, images,
                        norm=mcolors.LogNorm(vmin=vmin_log, vmax=vmax),
                        cmap=cmap_name, interpolation='bilinear',
                        aspect='equal')
-        ax.plot(BCRIT * np.cos(theta), BCRIT * np.sin(theta),
-                'w--', lw=0.8, alpha=0.5)
         ax.set_xlabel(r'$\alpha\;[M]$')
         ax.set_ylabel(r'$\beta\;[M]$')
 
@@ -639,7 +638,7 @@ def main():
         save_library(library)
 
     # ------------------------------------------------------------------
-    # Phase 3: Observer-sky image (Figure 1)
+    # Phase 3: Observer-sky image
     # ------------------------------------------------------------------
     Alpha, Beta, images = compute_observer_image(library, config)
     colormaps = config.get('image', {}).get('colormaps', ['inferno'])

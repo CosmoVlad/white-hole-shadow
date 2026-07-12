@@ -1,12 +1,12 @@
 """
-Phase 5: Visibility Analysis (Figures 3 and 4)
+Phase 5: Visibility Analysis
 
 Loads per-feature observer-sky images produced by compute_image.py and
 computes interferometric visibilities via two complementary methods:
 
-  1. 2D FFT for full visibility maps (Figures 3).
+  1. 2D FFT for full visibility maps.
   2. Hankel decomposition (azimuthal modes + per-mode Hankel transform)
-     for smooth, azimuthally averaged profiles (Figures 4).
+     for smooth, azimuthally averaged profiles.
      Methods: QDHT (pyhank, default) or trapezoidal quadrature.
 
 The spot visibility is computed via adaptive quadrature on the known
@@ -236,7 +236,7 @@ def _load_feature_images(data_dir='data'):
 # ===================================================================
 
 def _plot_visibility_2d(freq, vis_disk, vis_full, filename):
-    """Figure 3: two-panel 2D visibility amplitude maps."""
+    """Two-panel 2D visibility amplitude maps."""
     import matplotlib.pyplot as plt
     import matplotlib.colors as mcolors
 
@@ -269,11 +269,11 @@ def _plot_visibility_2d(freq, vis_disk, vis_full, filename):
 
     fig.savefig(filename, dpi=150, bbox_inches='tight')
     plt.close(fig)
-    print(f"  Saved Figure 3 -> {filename}")
+    print(f"  Saved -> {filename}")
 
 
 def _plot_visibility_profile(q_disk, avg_disk, q_full, avg_full, filename):
-    """Figure 4: azimuthally averaged visibility profiles."""
+    """Azimuthally averaged visibility profiles."""
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(8, 5))
@@ -291,7 +291,7 @@ def _plot_visibility_profile(q_disk, avg_disk, q_full, avg_full, filename):
 
     fig.savefig(filename, dpi=150, bbox_inches='tight')
     plt.close(fig)
-    print(f"  Saved Figure 4 -> {filename}")
+    print(f"  Saved -> {filename}")
 
 
 def _spot_visibility_analytic(k, r_min, r_obs):
@@ -510,13 +510,13 @@ def main():
                                         pixel_scale, zero_pad, N)
 
     # ------------------------------------------------------------------
-    # 5.3: Figure 3 — 2D visibility maps
+    # 5.3: 2D visibility maps
     # ------------------------------------------------------------------
     _plot_visibility_2d(freq, vis_disk, vis_full,
                         'figures/visibility_2d.png')
 
     # ------------------------------------------------------------------
-    # 5.4: Figure 4 — Azimuthally averaged profiles (Hankel method)
+    # 5.4: Azimuthally averaged profiles (Hankel method)
     # ------------------------------------------------------------------
     k_disk, rms_disk = hankel_visibility(image_disk, alpha, beta,
                                          method=hankel_method)

@@ -175,8 +175,8 @@ def plot_constraints(config):
     # observer annotations, scaled down (mutation_scale = 1.5).  Both arrows
     # curve the same way (negative rad) for a hand-drawn look; lengths,
     # curvatures, and clearances are deliberately slightly asymmetric.
-    # Place the "Planck-star" text ~4 dex below T_P_eV (same relative offset
-    # as before in K), so the arrow geometry is preserved.
+    # Place the "Planck-star" text ~4 dex below T_P_eV, clear of the
+    # markers while keeping the arrows short.
     label_pos = (10**-30.5, 10**24.0)
     ax.text(label_pos[0], label_pos[1], 'Planck-star',
             ha='center', va='center', fontsize=13, zorder=11)

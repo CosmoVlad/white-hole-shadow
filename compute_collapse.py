@@ -1,9 +1,11 @@
 """
 Phase 6: Collapse Spacetime Penrose Diagram
 
-Generates two separate figures demonstrating the frozen-star effect:
-  (a) Standard coordinate frame — star surface clearly visible
-  (b) Observer-centered frame — star surface crushed against past horizon
+Generates the collapse-spacetime figures: the time-translation pair
+(penrose_collapse.png: standard frame beside the observer-centered frame,
+where the star surface hugs the past horizon) and the past-directed
+geodesic classification panel (penrose_collapse_geodesics.png).  An
+optional shadow image is gated by the collapse.compute_shadow flag.
 
 The collapsing surface uses the cycloid parametrisation for a dust shell
 starting from rest at finite r_star_initial.  Regions III/IV are excised
@@ -149,7 +151,7 @@ def _integrate_past_geodesic(b, r0, t_obs=0.0, lambda_max=5000.0,
         dr = -np.sqrt(R) if direction == 'in' else np.sqrt(R)
         denom = 1.0 + np.sqrt(R)
         dcoord = (b_**2 / r**2) / denom
-        dphi = (b_ / r**2) / denom
+        dphi = b_ / r**2
         return [dr, dcoord, dphi]
 
     segments = []

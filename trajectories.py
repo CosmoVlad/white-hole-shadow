@@ -1,3 +1,9 @@
+"""Legacy EF geodesic integrator (unused; kept for reference).
+
+Superseded by compute_image.py (Binet orbit integration for the image
+pipeline) and compute_penrose.py / compute_collapse.py (EF-time tracking
+for the Penrose diagrams).
+"""
 import numpy as np
 from scipy.integrate import solve_ivp
 

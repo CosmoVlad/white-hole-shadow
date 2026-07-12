@@ -1,5 +1,6 @@
 """
-Phase 4: Penrose Diagram with geodesic classification (Figure 2)
+Phase 4: Penrose diagram with geodesic classification
+(figures/penrose_eternal_geodesics.png)
 
 Integrates null geodesics in EF coordinates along the vertical cross
 section (alpha=0) of the observer's sky.  Classifies them using a
@@ -68,7 +69,7 @@ def _integrate_ef_geodesic(b, r0, lambda_max=5000.0, r_cutoff=0.01):
         dr = -np.sqrt(R) if direction == 'in' else np.sqrt(R)
         denom = 1.0 + np.sqrt(R)
         dcoord = (b_**2 / r**2) / denom
-        dphi = (b_ / r**2) / denom
+        dphi = b_ / r**2
         return [dr, dcoord, dphi]
 
     segments = []
@@ -180,7 +181,7 @@ def main():
     _shade_disk_annulus(diagram.ax, r_in, r_out, scale)
 
     # --- Geodesic colours (contrasting) ---
-    COL_CAP = '#e74c3c'         # red — captured (all cross disk)
+    COL_CAP = '#e74c3c'         # red — captured
     COL_SCAT_DISK = '#1a9850'   # green — scattered, disk-crossing
     COL_SCAT_FREE = '#8e44ad'   # purple — scattered, no disk
 
@@ -262,7 +263,7 @@ def main():
     # --- Save ---
     os.makedirs('figures', exist_ok=True)
     diagram.save('figures/penrose_eternal_geodesics.png')
-    print("  Saved Figure 2 -> figures/penrose_eternal_geodesics.png")
+    print("  Saved -> figures/penrose_eternal_geodesics.png")
 
 
 if __name__ == '__main__':
