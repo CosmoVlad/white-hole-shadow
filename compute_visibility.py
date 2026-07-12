@@ -10,8 +10,8 @@ computes interferometric visibilities via two complementary methods:
      Methods: QDHT (pyhank, default) or trapezoidal quadrature.
 
 The spot visibility is computed via adaptive quadrature on the known
-radial profile g^4(rho), bypassing the polar interpolation noise floor.
-An analytical overlay V(k) ~ k*K_1(2*pi*k*z) is included for comparison.
+radial profile g^3(rho), bypassing the polar interpolation noise floor.
+An analytical overlay V(k) ~ exp(-2*pi*k*z) is included for comparison.
 
 Produces:
   - Per-feature visibility profiles (disk_n0, disk_n1, spot).
@@ -297,29 +297,25 @@ def _plot_visibility_profile(q_disk, avg_disk, q_full, avg_full, filename):
 def _spot_visibility_analytic(k, r_min, r_obs):
     """Analytical visibility of the untruncated white hole spot.
 
-    V(k) = 2*pi^2*C^4*k / (B^2*z) * K_1(2*pi*k*z)
+    Hankel transform of the g^3 profile C^3 (A + B*rho^2)^{-3/2}:
 
-    where A = 1/(2/r_min - 1), B = 1/r_min^2, C^4 = 1/(1-2/r_obs)^2,
+    V(k) = 2*pi*C^3 / (B^{3/2} z) * exp(-2*pi*k*z)
+
+    where A = 1/(2/r_min - 1), B = 1/r_min^2, C = (1 - 2/r_obs)^{-1/2},
     z = sqrt(A/B) = r_min / sqrt(2/r_min - 1).
     """
-    from scipy.special import kn
-
     A = 1.0 / (2.0 / r_min - 1.0)
     B = 1.0 / r_min**2
-    C4 = 1.0 / (1.0 - 2.0 / r_obs)**2
+    C3 = (1.0 - 2.0 / r_obs)**-1.5
     z = np.sqrt(A / B)
 
-    arg = 2 * np.pi * k * z
-    V = np.zeros_like(k)
-    ok = arg > 1e-10
-    V[ok] = 2 * np.pi**2 * C4 * k[ok] / (B**2 * z) * kn(1, arg[ok])
-    return V
+    return 2 * np.pi * C3 / (B**1.5 * z) * np.exp(-2 * np.pi * k * z)
 
 
 def _spot_visibility_quadrature(k, r_min, r_obs):
     """High-precision visibility of the truncated spot via adaptive quadrature.
 
-    Computes V(k) = 2*pi * int_0^{b_c} g^4(rho) J_0(2*pi*k*rho) rho drho
+    Computes V(k) = 2*pi * int_0^{b_c} g^3(rho) J_0(2*pi*k*rho) rho drho
     directly, without polar interpolation.
     """
     from scipy.integrate import quad
@@ -330,7 +326,7 @@ def _spot_visibility_quadrature(k, r_min, r_obs):
     for i, kv in enumerate(k):
         def integrand(rho):
             g = float(g_spot(np.atleast_1d(rho), r_min, r_obs))
-            return g**4 * j0(2 * np.pi * kv * rho) * rho
+            return g**3 * j0(2 * np.pi * kv * rho) * rho
         V[i], _ = quad(integrand, 0, BCRIT, limit=2000)
     V *= 2 * np.pi
     return np.abs(V)
@@ -339,18 +335,19 @@ def _spot_visibility_quadrature(k, r_min, r_obs):
 def _plot_per_feature_profile(feature_profiles, filename, config=None):
     """Per-feature azimuthally averaged visibility (all features).
 
-    Shows individual features as dashed/dotted and cumulative as solid.
+    All curves solid (the small-scale oscillations render poorly with
+    dashed/dotted styles); the analytical spot envelope is dashed.
     Only includes disk_n0, disk_n1, and spot (n >= 2 omitted).
-    Overlays analytical K_1 envelope for the spot if config is provided.
+    Overlays the analytical exponential envelope for the spot if config is provided.
     """
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(8, 5))
 
     styles = {
-        'disk_n0': ('C0', '--', r'Disk $n=0$'),
-        'disk_n1': ('C1', ':', r'Photon ring $n=1$'),
-        'spot':    ('C3', '-.', 'WH spot'),
+        'disk_n0': ('C0', '-', r'Disk $n=0$'),
+        'disk_n1': ('C1', '-', r'Photon ring $n=1$'),
+        'spot':    ('C3', '-', 'WH spot'),
     }
 
     cumulative = None
@@ -367,7 +364,7 @@ def _plot_per_feature_profile(feature_profiles, filename, config=None):
             cumulative = cumulative + avg
 
     if cumulative is not None:
-        ax.semilogy(q, cumulative, 'k-', lw=2, label='Total')
+        ax.semilogy(q, cumulative, 'k-', lw=1.2, label='Total')
 
     # Overlay analytical spot visibility
     if config is not None and 'spot' in feature_profiles:
@@ -376,12 +373,13 @@ def _plot_per_feature_profile(feature_profiles, filename, config=None):
         r_obs = float(physics.get('r_observer', 500.0))
         q_spot = feature_profiles['spot'][0]
         V_an = _spot_visibility_analytic(q_spot, r_min, r_obs)
-        ax.semilogy(q_spot, V_an, 'C3', lw=1.5, alpha=0.5,
-                    label=r'Spot (analytical $k\,K_1$)')
+        ax.semilogy(q_spot, V_an, color='C3', ls='--', lw=1.5, alpha=0.7,
+                    label=r'Spot (analytical $e^{-2\pi k z}$)')
 
     ax.set_xlabel(r'$k = \sqrt{u^2+v^2}\;[1/M]$')
     ax.set_ylabel(r'$\sqrt{\langle|V|^2\rangle}$')
-    ax.legend(fontsize=11)
+    ax.set_ylim(1e-5, 1e2)
+    ax.legend(fontsize=13)
     ax.grid(True, which='major', ls=':', lw=0.5)
     ax.xaxis.set_ticks_position('both')
     ax.yaxis.set_ticks_position('both')

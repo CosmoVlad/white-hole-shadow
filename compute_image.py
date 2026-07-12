@@ -9,7 +9,8 @@ compute_visibility.py.  Auto-rebuilds when config parameters change.
 
 Phase 3 — Assembles the Luminet-method observer-sky image: camera model,
 spherical trigonometric projection, emission-radius interpolation, disk
-brightness (g^4 flux density convention) with Doppler shift, and
+brightness (g^3 specific intensity at the observed frequency,
+for a flat rest-frame spectrum) with Doppler shift, and
 white-hole bright spot.  Saves per-feature images (spot, disk_n0,
 disk_n1, ...) for independent visibility analysis.  Produces
 figures/observer_eternal_*.png.
@@ -212,7 +213,7 @@ def g_disk(r_emit, b_phi, r_observer):
     g = sqrt(1-3/r) / [sqrt(1-2/r_obs) * (1 - b_phi * Omega(r))]
 
     b_phi = alpha * sin(iota) is signed: positive on the approaching
-    side, negative on the receding side.  Observed flux density ∝ g^4.
+    side, negative on the receding side.  Observed specific intensity ∝ g^3.
     """
     Omega = 1.0 / r_emit**1.5
     return (np.sqrt(1.0 - 3.0 / r_emit)
@@ -225,7 +226,7 @@ def g_spot(b, r_min, r_observer):
     g = [sqrt(1-2/r_obs) * sqrt(1/(2/r_min - 1) + b^2/r_min^2)]^{-1}
 
     Blueshifted (g > 1) for small b when r_min < 1; heavily redshifted
-    for b approaching b_c.  Observed flux density ∝ g^4.
+    for b approaching b_c.  Observed specific intensity ∝ g^3.
     """
     bracket = 1.0 / (2.0 / r_min - 1.0) + b**2 / r_min**2
     return 1.0 / (np.sqrt(1.0 - 2.0 / r_observer) * np.sqrt(bracket))
@@ -521,8 +522,9 @@ def compute_observer_image(library, config):
         b_phi = alpha_flat[hit] * np.sin(iota)         # signed; eq:g_disk_body
         g = g_disk(r_e, b_phi, r_obs)
 
-        # Flux density ∝ g^4 (specific intensity g^3 × bandwidth factor g)
-        flux = g**4
+        # Specific intensity at the observed frequency ∝ g^3
+        # (unit flat rest-frame spectrum)
+        flux = g**3
 
         img_n = np.zeros(N_pix * N_pix)
         img_n[hit] = flux
@@ -539,10 +541,10 @@ def compute_observer_image(library, config):
     spot_mask = b_grid < BCRIT
     if np.any(spot_mask):
         g_sp = g_spot(b_grid[spot_mask], r_min, r_obs)
-        image_spot[spot_mask] = g_sp**4
+        image_spot[spot_mask] = g_sp**3
         print(f"    Spot: {np.sum(spot_mask)} px, "
               f"g=[{g_sp.min():.3f}, {g_sp.max():.3f}], "
-              f"I=[{(g_sp**4).min():.4f}, {(g_sp**4).max():.1f}]")
+              f"I=[{(g_sp**3).min():.4f}, {(g_sp**3).max():.1f}]")
     images['spot'] = image_spot
 
     return Alpha, Beta, images
