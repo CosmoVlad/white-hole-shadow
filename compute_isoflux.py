@@ -182,7 +182,7 @@ def plot_isoflux(config):
                     textcoords='offset points', fontsize=14, fontweight='bold')
 
     ax.set_xlabel(r'$M\;[M_\odot]$')
-    ax.set_ylabel(r'$D$ [Mpc]')
+    ax.set_ylabel(r'$r_0$ [Mpc]')
     ax.set_xlim(xlim)
     ax.set_ylim(ylim)
 

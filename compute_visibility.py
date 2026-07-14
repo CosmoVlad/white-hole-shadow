@@ -11,7 +11,7 @@ computes interferometric visibilities via two complementary methods:
 
 The spot visibility is computed via adaptive quadrature on the known
 radial profile g^3(rho), bypassing the polar interpolation noise floor.
-An analytical overlay V(k) ~ exp(-2*pi*k*z) is included for comparison.
+An analytical overlay V(q) ~ exp(-2*pi*q*z) is included for comparison.
 
 Produces:
   - Per-feature visibility profiles (disk_n0, disk_n1, spot).
@@ -280,7 +280,7 @@ def _plot_visibility_profile(q_disk, avg_disk, q_full, avg_full, filename):
     # Plot disk+spot first (solid) so the dashed disk-only is visible on top
     ax.semilogy(q_full, avg_full, 'r-', lw=1.5, label='Disk + spot')
     ax.semilogy(q_disk, avg_disk, 'b--', lw=1.5, label='Disk only')
-    ax.set_xlabel(r'$k = \sqrt{u^2+v^2}\;[1/M]$')
+    ax.set_xlabel(r'$q = \sqrt{u^2+v^2}\;[1/M]$')
     ax.set_ylabel(r'$\sqrt{\langle|V|^2\rangle}$')
     ax.legend()
     ax.grid(True, which='major', ls=':', lw=0.5)
@@ -345,8 +345,8 @@ def _plot_per_feature_profile(feature_profiles, filename, config=None):
     fig, ax = plt.subplots(figsize=(8, 5))
 
     styles = {
-        'disk_n0': ('C0', '-', r'Disk $n=0$'),
-        'disk_n1': ('C1', '-', r'Photon ring $n=1$'),
+        'disk_n0': ('C0', '-', r'Disk ($n=0$)'),
+        'disk_n1': ('C1', '-', r'Photon ring ($n=1$)'),
         'spot':    ('C3', '-', 'WH spot'),
     }
 
@@ -373,15 +373,26 @@ def _plot_per_feature_profile(feature_profiles, filename, config=None):
         r_obs = float(physics.get('r_observer', 500.0))
         q_spot = feature_profiles['spot'][0]
         V_an = _spot_visibility_analytic(q_spot, r_min, r_obs)
-        ax.semilogy(q_spot, V_an, color='C3', ls='--', lw=1.5, alpha=0.7,
-                    label=r'Spot (analytical $e^{-2\pi k z}$)')
+        ax.semilogy(q_spot, V_an, color='k', ls='--', lw=1.2, alpha=0.9,
+                    label=r'Spot (analytical)')
 
-    ax.set_xlabel(r'$k = \sqrt{u^2+v^2}\;[1/M]$')
+    ax.set_xlabel(r'$q = \sqrt{u^2+v^2}\;[1/M]$')
     ax.set_ylabel(r'$\sqrt{\langle|V|^2\rangle}$')
     ax.set_ylim(1e-5, 1e2)
+
+    # Physical baseline for M87* fiducials: 1/theta_g = c^2 r_0 / (GM)
+    # = 54.0 Glambda per unit q [1/M]  (M = 6.5e9 Msun, r_0 = 16.8 Mpc).
+    GLAMBDA_PER_INV_M_M87 = (16.8e3 * 3.086e16) / (1.477 * 6.5e9) * 1e-9  # ~54.0
+    secax = ax.secondary_xaxis(
+        'top',
+        functions=(lambda a: a * GLAMBDA_PER_INV_M_M87,
+                   lambda u: u / GLAMBDA_PER_INV_M_M87),
+    )
+    secax.set_xlabel(r'baseline $[\mathrm{G}\lambda]$', labelpad=8)
+    secax.tick_params(length=3, width=0.5, direction='in')
     ax.legend(fontsize=13)
     ax.grid(True, which='major', ls=':', lw=0.5)
-    ax.xaxis.set_ticks_position('both')
+    ax.xaxis.set_ticks_position('bottom')
     ax.yaxis.set_ticks_position('both')
     ax.tick_params('both', length=3, width=0.5, which='both',
                    direction='in', pad=10)
@@ -421,7 +432,7 @@ def _plot_disk_ring_profile(feature_profiles, filename):
     if cumulative is not None:
         ax.semilogy(q, cumulative, 'k-', lw=2, label=r'$n=0 + n=1$')
 
-    ax.set_xlabel(r'$k = \sqrt{u^2+v^2}\;[1/M]$')
+    ax.set_xlabel(r'$q = \sqrt{u^2+v^2}\;[1/M]$')
     ax.set_ylabel(r'$\sqrt{\langle|V|^2\rangle}$')
     ax.legend(fontsize=11)
     ax.grid(True, which='major', ls=':', lw=0.5)
