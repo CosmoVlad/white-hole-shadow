@@ -1,5 +1,5 @@
 """
-Iso-flux contours at 230 GHz in the (M_9, D) plane for the RIAF disk and
+Iso-flux contours at 230 GHz in the (M, r_0) plane for
 the white hole Planckian spot.  Produces the physical-normalization figure
 for Section 4.2 of Paper/white-hole.tex.
 
@@ -86,32 +86,13 @@ def plot_isoflux(config):
     M9_arr = np.logspace(-4.5, 2.0, 400)
     M_arr  = M9_arr * 1e9  # mass in solar units for plotting
 
-    F0_RIAF_Jy     = F_nu_RIAF_SI(1.0, T_e, c_R, nu_obs, Mpc_SI) * 1e26
     F_spot_1Mpc_Jy = np.array(
         [F_nu_spot_SI(m, nu_obs, Mpc_SI) for m in M9_arr]
     ) * 1e26
 
-    fig, ax = plt.subplots(figsize=(8.0, 7.0))
+    fig, ax = plt.subplots(figsize=(8.0, 5.5))
     xlim = (1e5, 1e11)   # mass in solar units
-    ylim = (1e-4, 1e4)
-
-    # RIAF iso-flux contours: D = M9 * sqrt(F0 / F), plotted vs M in M_sun
-    riaf_levels = [1e-3, 1e0, 1e3]
-    riaf_names  = [r'1$\,$mJy', r'1$\,$Jy', r'1$\,$kJy']
-    riaf_styles = ['-.', '--', '-']
-    riaf_lbl_M  = [3e6, 3e7, 3e8]  # M in M_sun
-    for F_lev, name, ls, m_lbl in zip(riaf_levels, riaf_names, riaf_styles, riaf_lbl_M):
-        D_line = M9_arr * np.sqrt(F0_RIAF_Jy / F_lev)
-        mask = (D_line >= ylim[0]) & (D_line <= ylim[1])
-        if np.any(mask):
-            ax.loglog(M_arr[mask], D_line[mask],
-                      color='steelblue', lw=1.8, ls=ls)
-            D_at_lbl = (m_lbl / 1e9) * np.sqrt(F0_RIAF_Jy / F_lev)
-            if ylim[0] <= D_at_lbl <= ylim[1]:
-                ax.text(m_lbl, D_at_lbl * 1.4, name, color='steelblue',
-                        fontsize=14, rotation=42, ha='center', va='bottom',
-                        fontweight='bold',
-                        bbox=dict(fc='white', ec='none', alpha=0.7, pad=1))
+    ylim = (1e-3, 1e3)
 
     # Spot iso-flux contours: D = sqrt(F_spot(M9, 1Mpc) / F)
     spot_levels = [1e-12, 1e-9, 1e-6]
@@ -137,7 +118,6 @@ def plot_isoflux(config):
     # the source colour (custom handler).
     # Display T_e in energy units (k_B = 1 convention).  Round to MeV.
     T_e_MeV = T_e * kB_SI / (const.e.si.value * 1e6)  # K -> MeV
-    riaf_label = rf'RIAF ($T_e \approx {T_e_MeV:.0f}\,$MeV)'
 
     class _StackedLines:
         def __init__(self, color, linestyles, linewidth=1.6):
@@ -160,11 +140,10 @@ def plot_isoflux(config):
                 for i, ls in enumerate(orig_handle.linestyles)
             ]
 
-    riaf_handle = _StackedLines('steelblue', riaf_styles)
     spot_handle = _StackedLines('crimson',   spot_styles)
     ax.legend(
-        [riaf_handle, spot_handle],
-        [riaf_label, 'White hole spot'],
+        [spot_handle],
+        ['WH spot'],
         handler_map={
             _StackedLines: _StackedHandler(),
         },
@@ -174,7 +153,7 @@ def plot_isoflux(config):
     # Targets (M in M_sun, D in Mpc)
     targets = [
         ( 6.5e9,    16.9,     r'M87$^\star$',                (12,   8)),
-        ( 4.15e6,   8.178e-3, r'Sgr A$^\star$ (8.2 kpc)',     (12, -10)),
+        ( 4.15e6,   8.178e-3, r'Sgr A$^\star$',     (12, -10)),
     ]
     for M_t, D_pos, label, xy_off in targets:
         ax.plot(M_t, D_pos, '*', color='gold', ms=22, mec='k', mew=1.0, zorder=10)
