@@ -1,0 +1,7 @@
+__pycache__/
+data/
+figures/
+*.pyc
+Paper/
+old_files/
+debug/
