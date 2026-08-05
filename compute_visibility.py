@@ -267,7 +267,7 @@ def _plot_visibility_2d(freq, vis_disk, vis_full, filename):
     fig.colorbar(im2, ax=[ax1, ax2], shrink=0.8, pad=0.02,
                  label=r'$|\tilde{V}(u,v)|$')
 
-    fig.savefig(filename, dpi=150, bbox_inches='tight')
+    fig.savefig(filename, dpi=200, bbox_inches='tight')
     plt.close(fig)
     print(f"  Saved -> {filename}")
 
@@ -289,7 +289,7 @@ def _plot_visibility_profile(q_disk, avg_disk, q_full, avg_full, filename):
     ax.tick_params('both', length=3, width=0.5, which='both',
                    direction='in', pad=10)
 
-    fig.savefig(filename, dpi=150, bbox_inches='tight')
+    fig.savefig(filename, dpi=200, bbox_inches='tight')
     plt.close(fig)
     print(f"  Saved -> {filename}")
 
@@ -397,7 +397,7 @@ def _plot_per_feature_profile(feature_profiles, filename, config=None):
     ax.tick_params('both', length=3, width=0.5, which='both',
                    direction='in', pad=10)
 
-    fig.savefig(filename, dpi=150, bbox_inches='tight')
+    fig.savefig(filename, dpi=200, bbox_inches='tight')
     plt.close(fig)
     print(f"  Saved per-feature profile -> {filename}")
 
@@ -441,7 +441,7 @@ def _plot_disk_ring_profile(feature_profiles, filename):
     ax.tick_params('both', length=3, width=0.5, which='both',
                    direction='in', pad=10)
 
-    fig.savefig(filename, dpi=150, bbox_inches='tight')
+    fig.savefig(filename, dpi=200, bbox_inches='tight')
     plt.close(fig)
     print(f"  Saved disk/ring profile -> {filename}")
 

@@ -601,7 +601,7 @@ def plot_observer_image(Alpha, Beta, images,
 
         suffix = f'_{cmap_name}' if len(colormaps) > 1 else ''
         fname = f'{base}{suffix}{ext}'
-        fig.savefig(fname, dpi=150, bbox_inches='tight')
+        fig.savefig(fname, dpi=200, bbox_inches='tight')
         plt.close(fig)
         print(f"  Saved -> {fname}")
 

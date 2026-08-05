@@ -338,7 +338,7 @@ def main():
 
     os.makedirs('figures', exist_ok=True)
     outpath = 'figures/penrose_standard_observers.png'
-    fig.savefig(outpath, dpi=150, bbox_inches='tight')
+    fig.savefig(outpath, dpi=200, bbox_inches='tight')
     plt.close(fig)
     print(f"  Saved -> {outpath}")
 

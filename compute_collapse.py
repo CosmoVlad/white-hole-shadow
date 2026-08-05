@@ -635,7 +635,7 @@ def main():
 
     os.makedirs('figures', exist_ok=True)
     outpath_ab = 'figures/penrose_collapse.png'
-    fig.savefig(outpath_ab, dpi=150, bbox_inches='tight')
+    fig.savefig(outpath_ab, dpi=200, bbox_inches='tight')
     plt.close(fig)
     print(f"  Saved -> {outpath_ab}")
 
@@ -731,7 +731,7 @@ def main():
         print(f"    b={b_val:8.3f}  {tag}")
 
     outpath_c = 'figures/penrose_collapse_geodesics.png'
-    fig_c.savefig(outpath_c, dpi=150, bbox_inches='tight')
+    fig_c.savefig(outpath_c, dpi=200, bbox_inches='tight')
     plt.close(fig_c)
     print(f"  Saved -> {outpath_c}")
 
@@ -859,7 +859,7 @@ def main():
     ax.set_ylabel(r'$\beta\;[M]$')
     cbar = fig.colorbar(im, ax=ax, shrink=0.8, pad=0.02)
     cbar.set_label(r'$I_\nu^{\,\mathrm{obs}}$')
-    fig.savefig(outpath_img, dpi=150, bbox_inches='tight')
+    fig.savefig(outpath_img, dpi=200, bbox_inches='tight')
     plt.close(fig)
     print(f"  Saved -> {outpath_img}")
 

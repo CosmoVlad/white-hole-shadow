@@ -202,7 +202,7 @@ class PenroseDiagram:
             filename (str): The desired export path string ending in a compatible extension.
         """
         self.fig.tight_layout()
-        self.fig.savefig(filename, dpi=150, bbox_inches='tight')
+        self.fig.savefig(filename, dpi=200, bbox_inches='tight')
 
     def show(self):
         """Triggers local display of the finished matplotlib figure instance."""
@@ -315,7 +315,7 @@ class KruskalDiagram:
             filename (str): The desired export path string ending in a compatible extension.
         """
         self.fig.tight_layout()
-        self.fig.savefig(filename, dpi=150, bbox_inches='tight')
+        self.fig.savefig(filename, dpi=200, bbox_inches='tight')
 
     def show(self):
         """Triggers local display of the finished matplotlib figure instance."""

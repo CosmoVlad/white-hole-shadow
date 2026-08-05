@@ -329,7 +329,7 @@ def plot_constraints(config):
     out_dir = 'figures'
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, f'constraints_rm_T_{int(nu_GHz)}GHz.png')
-    fig.savefig(out_path, dpi=150, bbox_inches='tight')
+    fig.savefig(out_path, dpi=200, bbox_inches='tight')
     print(f'Saved: {out_path}')
 
     # Diagnostic
