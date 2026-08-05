@@ -1,13 +1,13 @@
 """
-Phases 2+3: 1D Geodesic Library and Observer-Sky Image
+1D geodesic library and observer-sky image
 
-Phase 2 — Builds the 1D geodesic library: integrates the orbital-plane
+Part 1 — Builds the 1D geodesic library: integrates the orbital-plane
 equation dr/dPhi for a dense array of impact parameters b, computes
 g-factors (disk + bright spot), and fits a CubicSpline for scattered
 rays.  Saves the library to disk for reuse by compute_penrose.py and
 compute_visibility.py.  Auto-rebuilds when config parameters change.
 
-Phase 3 — Assembles the Luminet-method observer-sky image: camera model,
+Part 2 — Assembles the Luminet-method observer-sky image: camera model,
 spherical trigonometric projection, emission-radius interpolation, disk
 brightness (g^3 specific intensity at the observed frequency,
 for a flat rest-frame spectrum) with Doppler shift, and
@@ -129,7 +129,7 @@ def integrate_single_geodesic(b, r_obs, r_cutoff, Phi_max=200.0):
 
 
 def build_geodesic_library(config):
-    """Build the complete 1D geodesic library (Phase 2)."""
+    """Build the complete 1D geodesic library."""
     physics = config.get('physics', {})
     geo_cfg = config.get('geodesic_library', {})
 
@@ -258,7 +258,7 @@ def _deflection_by_quadrature(b, r_obs):
 
 
 def validate_library(library):
-    """Run Phase 2.2 validation checks (print statements + assertions)."""
+    """Run geodesic-library validation checks (print statements + assertions)."""
     b = library['b']
     is_captured = library['is_captured']
     Phi_total = library['Phi_total']
@@ -267,7 +267,7 @@ def validate_library(library):
     spline = library['spline_scattered']
 
     print("\n" + "=" * 60)
-    print("  Phase 2.2: Geodesic Library Validation")
+    print("  Geodesic library validation")
     print("=" * 60)
 
     # --- 1. Weak-field limit: alpha_hat ≈ 4/b + 15*pi/(4*b^2) + 128/(3*b^3) ---
@@ -397,7 +397,7 @@ def save_library(library, path='data/geodesic_library.npz'):
 
 
 # ===================================================================
-# Phase 3: Observer-sky image
+# Observer-sky image
 # ===================================================================
 
 def load_library(path='data/geodesic_library.npz'):
@@ -480,7 +480,7 @@ def compute_observer_image(library, config):
     fov_bcrit = float(img_cfg.get('fov_bcrit', 4.0))
     alpha_max = fov_bcrit * BCRIT
 
-    print(f"\nPhase 3: Observer-sky image")
+    print(f"\nObserver-sky image")
     print(f"  {N_pix}x{N_pix}, iota={np.degrees(iota):.1f} deg, "
           f"b_max={b_max:.2f}, fov={alpha_max:.2f}")
 
@@ -615,7 +615,7 @@ def main():
     apply_global_plot_settings(config.get('plot_settings', {}))
 
     # ------------------------------------------------------------------
-    # Phase 2: Build or load the geodesic library
+    # Build or load the geodesic library
     # ------------------------------------------------------------------
     library_path = 'data/geodesic_library.npz'
     rebuild = not os.path.exists(library_path)
@@ -640,13 +640,13 @@ def main():
         save_library(library)
 
     # ------------------------------------------------------------------
-    # Phase 3: Observer-sky image
+    # Observer-sky image
     # ------------------------------------------------------------------
     Alpha, Beta, images = compute_observer_image(library, config)
     colormaps = config.get('image', {}).get('colormaps', ['inferno'])
     plot_observer_image(Alpha, Beta, images, colormaps=colormaps)
 
-    # Save per-feature image data for Phase 5 (visibility analysis)
+    # Save per-feature image data for the visibility analysis
     # Remove stale files first (resolution may have changed)
     os.makedirs('data', exist_ok=True)
     for old in glob.glob('data/image_*.npz'):

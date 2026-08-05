@@ -1,5 +1,5 @@
 """
-Phase 6: Collapse Spacetime Penrose Diagram
+Collapse-spacetime Penrose diagrams
 
 Generates the collapse-spacetime figures: the time-translation pair
 (penrose_collapse.png: standard frame beside the observer-centered frame,
@@ -519,7 +519,7 @@ def main():
     r_min_disp = float(pen_cfg.get('r_min', physics.get('r_min', 0.5)))
 
     # --- Compute star surface (cycloid) ---
-    print("\nPhase 6: Collapse Penrose diagram (cycloid)")
+    print("\nCollapse Penrose diagram (cycloid)")
     print(f"  r_star_initial={r_star_initial}, t_obs={t_obs}")
     r_star, v_star = _star_surface_cycloid(
         r_star_initial, r_cutoff=r_cutoff, v_horizon=0.0)

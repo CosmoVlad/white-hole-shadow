@@ -1,5 +1,5 @@
 """
-Phase 5: FFT convention validation.
+FFT convention validation.
 
 Verifies that the 2D FFT pipeline (zero-padding, frequency grid,
 azimuthal averaging) reproduces the known analytical visibility of a

@@ -1,5 +1,5 @@
 """
-Phase 4: Penrose diagram with geodesic classification
+Penrose diagram with geodesic classification
 (figures/penrose_eternal_geodesics.png)
 
 Integrates null geodesics in EF coordinates along the vertical cross
@@ -209,7 +209,7 @@ def main():
     b_all = b_all[b_all > 0]
     b_all = np.sort(np.unique(b_all))
 
-    print(f"\nPhase 4: Penrose diagram")
+    print(f"\nPenrose diagram")
     print(f"  {len(b_all)} geodesics, r_obs={r_obs}, "
           f"disk=[{r_in}, {r_out}], b_nodisk={b_nodisk:.1f}")
 

@@ -3,10 +3,10 @@ Orchestrator: runs the pipeline scripts in sequence.
 
 Usage:
     python main.py              # run all implemented phases
-    python main.py image        # Phases 2+3 only
-    python main.py penrose      # Phase 4 only
-    python main.py visibility   # Phase 5 only
-    python main.py collapse     # Phase 6 only
+    python main.py image        # geodesic library + image only
+    python main.py penrose      # Penrose diagram only
+    python main.py visibility   # visibility analysis only
+    python main.py collapse     # collapse diagrams only
 """
 
 import sys

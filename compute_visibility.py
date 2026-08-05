@@ -1,5 +1,5 @@
 """
-Phase 5: Visibility Analysis
+Visibility analysis
 
 Loads per-feature observer-sky images produced by compute_image.py and
 computes interferometric visibilities via two complementary methods:
@@ -465,7 +465,7 @@ def main():
     images, alpha, beta = _load_feature_images()
     pixel_scale = alpha[1] - alpha[0]  # M per pixel
     N = len(alpha)
-    print(f"\nPhase 5: Visibility analysis")
+    print(f"\nVisibility analysis")
     print(f"  {len(images)} features, {N}x{N}, "
           f"pixel_scale={pixel_scale:.4f} M/px, zero_pad={zero_pad}, "
           f"hankel={hankel_method}")

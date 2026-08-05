@@ -1,5 +1,5 @@
 """
-Phase 1: Verification tests for coordinates.py
+Verification tests for coordinates.py
 
 Subtask 1.1: Coordinate round-trip tests
 Subtask 1.2: Validate EF-to-compactified mapping
