@@ -1,7 +1,8 @@
 """
 Iso-flux contours at 230 GHz in the (M, r_0) plane for
-the white hole Planckian spot.  Produces the physical-normalization figure
-for Section 4.2 of Paper/white-hole.tex.
+the white hole Planckian spot.  Diagnostic companion to the (r_m, T)
+constraints figure of Section 4.2 (compute_constraints.py); this
+(M, r_0) variant is not part of the paper.
 
 Underlying physics — RIAF synchrotron (Rayleigh--Jeans) and Planckian spot
 with Wien truncation — is documented in Eqs. F_RIAF, F_spot_integral,
