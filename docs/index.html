@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Diagram Zoomer</title>
+<style>
+  :root {
+    --ink: #1e1d1b;          /* primary text */
+    --muted: #52504b;        /* secondary text */
+    --faint: #6e6b64;        /* hints */
+    --paper: #f7f5f1;        /* page background */
+    --line: #d9d5cc;         /* rules and panel border */
+    --accent: #2a6cb0;       /* links, slider, focus */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: Charter, 'Bitstream Charter', 'Sitka Text', Cambria,
+                 Georgia, 'Times New Roman', serif;
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  .page { max-width: 1100px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 32px); }
+
+  /* ---- masthead: title block left, controls right ---- */
+  .masthead {
+    display: flex; flex-wrap: wrap; align-items: flex-end;
+    justify-content: space-between; gap: 26px 56px;
+    padding: 34px 0 22px;
+    border-bottom: 1px solid var(--line);
+  }
+  .title-block { flex: 1 1 340px; max-width: 620px; }
+  .title-block h1 {
+    margin: 0; font-size: 2.125rem; font-weight: 400;
+    line-height: 1.15; letter-spacing: 0.01em;
+  }
+  .subtitle {
+    margin: 0.5rem 0 0; font-size: 1.25rem;
+    color: var(--muted); max-width: 52ch;
+  }
+  .controls {
+    flex: 1 1 340px; max-width: 470px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .controls-top {
+    display: flex; justify-content: space-between;
+    align-items: baseline; gap: 12px;
+  }
+  .controls-top label { font-size: 1.125rem; }
+  #sval {
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas,
+                 'Liberation Mono', monospace;
+    font-size: 1.125rem; min-width: 9ch; text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .slider-row { display: flex; align-items: center; gap: 14px; }
+  .slider-row input[type=range] {
+    flex: 1 1 auto; min-width: 150px; margin: 0;
+    accent-color: var(--accent);
+  }
+  .slider-row button {
+    font: inherit; font-size: 1.0625rem; color: var(--ink);
+    padding: 4px 16px; background: #fff;
+    border: 1px solid #b6b1a7; border-radius: 3px; cursor: pointer;
+  }
+  .slider-row button:hover { background: #efede7; }
+  .slider-row button:active { background: #e6e3db; }
+  input[type=range]:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .hint { margin: 0; font-size: 1rem; color: var(--faint); }
+
+  /* ---- diagram stage ----
+     The wrapper reserves the landscape footprint of the dynamic viewBox
+     (931.2 x 502.0 world units at S >= 1). When the viewBox grows taller
+     at small S, the drawing rescales inside this constant panel
+     (preserveAspectRatio "meet"), so the page never reflows. */
+  .stage {
+    margin-top: 22px; width: 100%;
+    aspect-ratio: 931.2 / 502.0;
+    max-height: min(78vh, 640px);
+  }
+  .stage svg {
+    display: block; width: 100%; height: 100%;
+    background: #fff; border: 1px solid var(--line); border-radius: 2px;
+    cursor: ns-resize;
+  }
+
+  footer {
+    text-align: center; font-size: 1.0625rem; color: var(--muted);
+    padding: 18px 0 30px;
+  }
+  footer p { margin: 0; }
+  .footer-legal { margin-top: 6px; font-size: 1rem; }
+  footer a {
+    color: var(--accent);
+    text-decoration-color: rgba(42, 108, 176, 0.45);
+    text-underline-offset: 2px;
+  }
+  footer a:hover { text-decoration-color: var(--accent); }
+
+  #tip {
+    position: absolute; display: none; z-index: 10; pointer-events: none;
+    background: #fff; border: 1px solid #c7c2b8; border-radius: 3px;
+    padding: 4px 10px; font-size: 0.85rem; color: var(--ink);
+    box-shadow: 0 2px 8px rgba(60, 55, 45, 0.18); max-width: 260px;
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div class="title-block">
+      <h1>Diagram Zoomer</h1>
+      <p class="subtitle">Adjustable compactification scale for the Penrose
+      diagram of the eternal Schwarzschild spacetime.</p>
+    </div>
+    <div class="controls">
+      <div class="controls-top">
+        <label for="slider">Compactification scale <i>S</i></label>
+        <span id="sval"></span>
+      </div>
+      <div class="slider-row">
+        <input type="range" id="slider" min="-100" max="200" step="1" value="100">
+        <button id="reset" type="button">Reset</button>
+      </div>
+      <p class="hint">Scroll on the diagram to zoom &middot; double-click to reset</p>
+    </div>
+  </header>
+
+  <div class="stage">
+    <svg id="svg" viewBox="0 0 900 900" xmlns="http://www.w3.org/2000/svg">
+      <g id="disk"></g>
+      <g id="grid" fill="none" stroke="gray" stroke-opacity="0.4" stroke-width="1.3"></g>
+      <g id="horiz" fill="none" stroke="black" stroke-width="1.8" stroke-dasharray="9,6"></g>
+      <g id="sing" fill="none" stroke="#0066ff" stroke-width="2.6"></g>
+      <g id="inf" fill="none" stroke="black" stroke-width="1.8"></g>
+      <g id="geos" fill="none" stroke-opacity="0.8" stroke-width="1.7"></g>
+      <g id="marks"></g>
+      <g id="hit" fill="none"></g>
+      <g id="labels" font-size="26" font-style="italic"></g>
+    </svg>
+  </div>
+
+  <footer>
+    <p>Companion to <a href="https://arxiv.org/abs/2608.05270" target="_blank"
+    rel="noopener"><i>The glow of eternal black holes</i></a> (arXiv:2608.05270)
+    &middot; <a href="https://github.com/CosmoVlad/white-hole-shadow"
+    target="_blank" rel="noopener">code repository</a></p>
+    <p class="footer-legal">&copy; 2026 Vladimir Strokov &middot;
+    <a href="https://github.com/CosmoVlad/white-hole-shadow/blob/main/LICENSE"
+    target="_blank" rel="noopener">MIT License</a></p>
+  </footer>
+</div>
+<div id="tip"></div>
+
+<script src="zoomer_data.js"></script>
+<script>
+'use strict';
+
+// ---------- geometry ----------
+const META = ZOOMER_DATA.meta;
+const CX = 450, CY = 450, K = 260;          // world (u,v) -> screen
+const sx = u => CX + K * u;
+const sy = v => CY - K * v;
+
+const clip = x => Math.max(-250, Math.min(250, x));
+const fexp = x => Math.exp(clip(x));
+
+// compactification of a null KS pair (P, Q) at scale S
+function cmap(P, Q, S) {
+  const a = Math.atan(P / S), b = Math.atan(Q / S);
+  return [0.5 * (a - b), 0.5 * (a + b)];
+}
+
+function pathD(pts, S) {
+  let d = '';
+  for (let i = 0; i < pts.length; i++) {
+    const [u, v] = cmap(pts[i][0], pts[i][1], S);
+    d += (i ? 'L' : 'M') + sx(u).toFixed(1) + ',' + sy(v).toFixed(1);
+  }
+  return d;
+}
+
+// Hyperbola sampler: P = sp*m*e^tau, Q = sq*m*e^{-tau}; resolution
+// tracks the arctan saturation scales at the current S.
+function hyper(m, sp, sq, S, n = 500) {
+  const T = Math.abs(Math.log(S / m)) + 10;
+  const lm = Math.log(m);
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const tau = -T + 2 * T * i / (n - 1);
+    pts.push([sp * fexp(lm + tau), sq * fexp(lm - tau)]);
+  }
+  return pts;
+}
+
+// log-magnitude of f(r) with P = f e^{t/4}: log f = log|r/2-1|/2 + r/4
+const logf = r => 0.5 * Math.log(Math.abs(r / 2 - 1)) + r / 4;
+
+// Constant-t rays through the bifurcation origin, parametrized by lam = ln f;
+// the exact [0,0] closure point guarantees connection at every S.
+// Exterior (sg = +1 right, -1 left): P = sg e^{lam+t/4}, Q = -sg e^{lam-t/4}.
+function tLineExt(t, sg, S, n = 600) {
+  const L = 16 + Math.abs(t) / 4, l0 = Math.log(S) - L;
+  const pts = [[0, 0]];
+  for (let i = 0; i < n; i++) {
+    const lam = l0 + 2 * L * i / (n - 1);
+    pts.push([sg * fexp(lam + t / 4), -sg * fexp(lam - t / 4)]);
+  }
+  return pts;
+}
+
+// Interior (sg = +1 future, -1 past): P = sg e^{lam+t/4}, Q = sg e^{lam-t/4};
+// lam = 0 lands exactly on the singularity PQ = 1 (f(r=0) = 1).
+function tLineInt(t, sg, S, n = 600) {
+  const l0 = Math.min(Math.log(S), 0) - (16 + Math.abs(t) / 4);
+  const pts = [[0, 0]];
+  for (let i = 0; i < n; i++) {
+    const lam = l0 * (1 - i / (n - 1));
+    pts.push([sg * fexp(lam + t / 4), sg * fexp(lam - t / 4)]);
+  }
+  return pts;
+}
+
+const COLORS = { cap: '#e74c3c', disk: '#1a9850', free: '#8e44ad' };
+
+// Grid ladders: exterior log-regular in r/2 - 1, interior mirrored about the
+// horizon plus two steps toward the singularity. Uniform t is already the
+// regular ladder (a t-ray's slope in null KS coordinates is e^{t/2}, so equal
+// t steps are equal boost steps).
+const GRID_R_EXT = Array.from({ length: 11 }, (_, i) => 2 + 2 * Math.pow(10, i / 2 - 3));
+const GRID_R_INT = Array.from({ length: 6 }, (_, i) => 2 - 2 * Math.pow(10, i / 2 - 3))
+  .concat([1, 0.5]);
+const GRID_T = Array.from({ length: 7 }, (_, i) => 4 * (i - 3));
+
+// Grid-line tooltip texts: short exact decimals as "r = 4M", otherwise 4
+// significant digits; a nonzero t label covers the +-t pair.
+function rText(r) {
+  const k = Math.round(1000 * r);
+  if (Math.abs(1000 * r - k) < 1e-9) return `r = ${k / 1000}M`;
+  return `r ≈ ${r.toPrecision(4)}M`;
+}
+const tText = t => t ? `t = ±${Math.abs(t)}M` : 't = 0';
+
+// Crowding gate for the constant-r tooltips: member i of a ladder of vertex
+// offsets xs (screen px along the wedge axis, ascending in f) qualifies iff
+// it sits >= 15 px from both neighbors and from the boundaries at 0 and hi.
+function gateLadder(xs, hi) {
+  return xs.map((x, i) => {
+    let gap = Math.min(x, hi - x);
+    if (i > 0) gap = Math.min(gap, x - xs[i - 1]);
+    if (i < xs.length - 1) gap = Math.min(gap, xs[i + 1] - x);
+    return gap >= 15;
+  });
+}
+
+// Constant-t rays compactify S-independently, so their gate is static.
+// Representative point (exterior ray): v* = atan(e^{t/4}) - pi/4, where the
+// ray crosses f = S; require >= 15 px to the neighbors' v* and to the nearest
+// horizon diagonal. With GRID_T this turns t = 0, +-4, +-8 on and +-12 off.
+const T_VS = GRID_T.map(t => Math.atan(Math.exp(t / 4)) - Math.PI / 4);
+const T_ON = T_VS.map((v, i) => {
+  let gap = K * Math.abs(Math.PI / 4 - Math.abs(v)) / Math.SQRT2;
+  if (i > 0) gap = Math.min(gap, K * (v - T_VS[i - 1]));
+  if (i < T_VS.length - 1) gap = Math.min(gap, K * (T_VS[i + 1] - v));
+  return gap >= 15;
+});
+
+// ---------- rendering ----------
+const svg = document.getElementById('svg');
+const G = id => document.getElementById(id);
+
+function poly(g, d, attrs = {}) {
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', d);
+  for (const k in attrs) p.setAttribute(k, attrs[k]);
+  g.appendChild(p);
+  return p;
+}
+
+function label(g, u, v, text, attrs = {}) {
+  const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  t.setAttribute('x', sx(u)); t.setAttribute('y', sy(v));
+  t.setAttribute('text-anchor', attrs.anchor || 'middle');
+  t.setAttribute('dominant-baseline', 'middle');
+  if (attrs.size) t.setAttribute('font-size', attrs.size);
+  if (attrs.style) t.setAttribute('font-style', attrs.style);
+  t.textContent = text;
+  g.appendChild(t);
+  return t;
+}
+
+const TIP = document.getElementById('tip');
+function tip(el, text) {
+  el.style.cursor = 'help';
+  // hit-test paths on their stroke only (fill is none); text on its full box
+  el.style.pointerEvents = el.tagName === 'path' ? 'stroke' : 'all';
+  el.addEventListener('pointermove', e => {
+    TIP.textContent = text;
+    TIP.style.display = 'block';
+    TIP.style.left = (e.pageX + 12) + 'px';
+    TIP.style.top = (e.pageY + 12) + 'px';
+  });
+  el.addEventListener('pointerleave', () => { TIP.style.display = 'none'; });
+}
+
+// invisible wide twin of a tooltip path, so hovering needs no precise aiming;
+// lives in the top #hit group, above the other strokes; within #hit, later
+// twins win overlaps, so append order sets hover priority
+function hitTwin(d, text, w = 14) {
+  tip(poly(G('hit'), d, { stroke: 'transparent', 'stroke-width': w }), text);
+}
+
+function render(S) {
+  for (const id of ['disk', 'grid', 'horiz', 'sing', 'geos', 'marks', 'hit', 'labels', 'inf'])
+    G(id).innerHTML = '';
+  TIP.style.display = 'none';  // hovered element may not survive the rebuild
+
+  // landscape crop: full width plus label margin; height tracks the
+  // singularity bulge vmax(S) (= pi/4 for S >= 1)
+  const vmax = Math.max(Math.PI / 4,
+                        0.5 * Math.acos((S * S - 1) / (S * S + 1)));
+  svg.setAttribute('viewBox',
+    `${(CX - K * (Math.PI / 2 + 0.22)).toFixed(1)} ${(CY - K * (vmax + 0.18)).toFixed(1)} ` +
+    `${(2 * K * (Math.PI / 2 + 0.22)).toFixed(1)} ${(2 * K * (vmax + 0.18)).toFixed(1)}`);
+
+  // --- disk annulus (region I) ---
+  const mIn = fexp(logf(META.r_in)), mOut = fexp(logf(META.r_out));
+  const inCurve = hyper(mIn, 1, -1, S), outCurve = hyper(mOut, 1, -1, S);
+  poly(G('disk'), pathD(inCurve.concat(outCurve.slice().reverse()), S) + 'Z',
+       { fill: 'seagreen', 'fill-opacity': 0.15, stroke: 'none' });
+
+  // --- grid: constant r (tooltip only when uncrowded at this S; the gate
+  //     compares hyperbola vertices at |u| or |v| = atan(f(r)/S)) ---
+  const xsExt = GRID_R_EXT.map(r => K * Math.atan(fexp(logf(r)) / S));
+  const onExt = gateLadder(xsExt, K * Math.PI / 2);
+  GRID_R_EXT.forEach((r, i) => {
+    const m = fexp(logf(r));
+    const dI = pathD(hyper(m, 1, -1, S), S);     // right exterior (I)
+    const dIII = pathD(hyper(m, -1, 1, S), S);   // left exterior (III)
+    poly(G('grid'), dI);
+    poly(G('grid'), dIII);
+    if (onExt[i]) { hitTwin(dI, rText(r), 10); hitTwin(dIII, rText(r), 10); }
+  });
+  const xsInt = GRID_R_INT.map(r => K * Math.atan(fexp(logf(r)) / S));
+  const onInt = gateLadder(xsInt, K * Math.atan(1 / S));
+  GRID_R_INT.forEach((r, i) => {
+    const m = fexp(logf(r));
+    const dII = pathD(hyper(m, 1, 1, S), S);     // future interior (II)
+    const dIV = pathD(hyper(m, -1, -1, S), S);   // past interior (IV)
+    poly(G('grid'), dII);
+    poly(G('grid'), dIV);
+    if (onInt[i]) { hitTwin(dII, rText(r), 10); hitTwin(dIV, rText(r), 10); }
+  });
+  // --- grid: constant t (static gate, same verdict in all four wedges) ---
+  GRID_T.forEach((t, i) => {
+    for (const d of [pathD(tLineExt(t, 1, S), S), pathD(tLineExt(t, -1, S), S),
+                     pathD(tLineInt(t, 1, S), S), pathD(tLineInt(t, -1, S), S)]) {
+      poly(G('grid'), d);
+      if (T_ON[i]) hitTwin(d, tText(t), 10);
+    }
+  });
+
+  // --- horizons: straight diagonals to the r=0 corners ---
+  const c = K * Math.PI / 4;
+  const dHor1 = `M${CX - c},${CY - c}L${CX + c},${CY + c}`;
+  const dHor2 = `M${CX - c},${CY + c}L${CX + c},${CY - c}`;
+  tip(poly(G('horiz'), dHor1), 'event horizons (r = 2M)');
+  tip(poly(G('horiz'), dHor2), 'event horizons (r = 2M)');
+
+  // --- singularities: PQ = 1 ---
+  const dSing1 = pathD(hyper(1, 1, 1, S), S);
+  const dSing2 = pathD(hyper(1, -1, -1, S), S);
+  tip(poly(G('sing'), dSing1), 'singularity (r = 0)');
+  tip(poly(G('sing'), dSing2), 'singularity (r = 0)');
+
+  // --- conformal infinity (S-independent straight edges) ---
+  const e = K * Math.PI / 2;
+  poly(G('inf'), `M${CX + c},${CY - c}L${CX + e},${CY}L${CX + c},${CY + c}`);
+  poly(G('inf'), `M${CX - c},${CY - c}L${CX - e},${CY}L${CX - c},${CY + c}`);
+
+  // --- geodesics (8 px hit twins: the bundles run dense) ---
+  for (const g of ZOOMER_DATA.geodesics)
+    for (const seg of g.segs) {
+      const d = pathD(seg, S);
+      poly(G('geos'), d, { stroke: COLORS[g.cls] });
+      hitTwin(d, 'null geodesic through the observer', 8);
+    }
+
+  // --- widened hit areas for the line tooltips; appended last within #hit,
+  //     so the horizon/singularity tooltips win overlaps with grid/geodesics ---
+  hitTwin(dHor1, 'event horizons (r = 2M)');
+  hitTwin(dHor2, 'event horizons (r = 2M)');
+  hitTwin(dSing1, 'singularity (r = 0)');
+  hitTwin(dSing2, 'singularity (r = 0)');
+
+  // --- observer (r_obs, t = 0) ---
+  const fo = fexp(logf(META.r_obs));
+  const [uo, vo] = cmap(fo, -fo, S);
+  const obsTip = `observer (r = ${META.r_obs}M, t = 0)`;
+  const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  dot.setAttribute('cx', sx(uo)); dot.setAttribute('cy', sy(vo));
+  dot.setAttribute('r', 5); dot.setAttribute('fill', 'black');
+  G('marks').appendChild(dot);
+  tip(dot, obsTip);
+  // enlarged hover target: invisible circle concentric with the dot
+  const halo = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  halo.setAttribute('cx', sx(uo)); halo.setAttribute('cy', sy(vo));
+  halo.setAttribute('r', 14); halo.setAttribute('fill', 'transparent');
+  G('marks').appendChild(halo);
+  tip(halo, obsTip);
+  const obsLabel = label(G('marks'), uo + 0.05, vo + 0.06, 'observer',
+                         { size: 15, style: 'normal', anchor: 'start' });
+  obsLabel.setAttribute('fill', '#444');
+  tip(obsLabel, obsTip);
+
+  // --- labels ---
+  const L = G('labels');
+  tip(label(L, Math.PI / 2 + 0.07, 0, 'i⁰', { anchor: 'start' }), 'spatial infinity');
+  tip(label(L, -Math.PI / 2 - 0.07, 0, 'i⁰', { anchor: 'end' }), 'spatial infinity');
+  tip(label(L, Math.PI / 4 + 0.05, Math.PI / 4 + 0.07, 'i⁺'), 'future timelike infinity');
+  tip(label(L, Math.PI / 4 + 0.05, -Math.PI / 4 - 0.07, 'i⁻'), 'past timelike infinity');
+  tip(label(L, -Math.PI / 4 - 0.05, Math.PI / 4 + 0.07, 'i⁺'), 'future timelike infinity');
+  tip(label(L, -Math.PI / 4 - 0.05, -Math.PI / 4 - 0.07, 'i⁻'), 'past timelike infinity');
+  tip(label(L, 3 * Math.PI / 8 + 0.1, Math.PI / 8 + 0.1, 'ℐ⁺'), 'future null infinity');
+  tip(label(L, 3 * Math.PI / 8 + 0.1, -Math.PI / 8 - 0.1, 'ℐ⁻'), 'past null infinity');
+  tip(label(L, -3 * Math.PI / 8 - 0.1, Math.PI / 8 + 0.1, 'ℐ⁺'), 'future null infinity');
+  tip(label(L, -3 * Math.PI / 8 - 0.1, -Math.PI / 8 - 0.1, 'ℐ⁻'), 'past null infinity');
+}
+
+// ---------- interaction ----------
+const SLIDER = document.getElementById('slider');
+const SVAL = document.getElementById('sval');
+const S_DEFAULT = META.scale_default || 10;
+let S = S_DEFAULT;
+
+function setS(s, fromSlider = false) {
+  S = Math.max(0.1, Math.min(100, s));
+  if (!fromSlider) SLIDER.value = Math.round(100 * Math.log10(S));
+  SVAL.textContent = 'S = ' + (S >= 10 ? S.toFixed(1) : S.toFixed(2));
+  render(S);
+}
+
+SLIDER.addEventListener('input', () => setS(Math.pow(10, SLIDER.value / 100), true));
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  setS(S * Math.exp(-e.deltaY * 0.0015));
+}, { passive: false });
+svg.addEventListener('dblclick', () => setS(S_DEFAULT));
+document.getElementById('reset').addEventListener('click', () => setS(S_DEFAULT));
+
+setS(S_DEFAULT);
+</script>
+</body>
+</html>
