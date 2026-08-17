@@ -4,7 +4,7 @@ Null-geodesic ray tracing on the maximally extended (eternal) Schwarzschild spac
 
 #### Links
 - arXiv preprint: [2608.05270](https://arxiv.org/abs/2608.05270) (see below for the bibtex citation record)
-- An interactive Penrose-diagram widget (preliminary name: *Diagram Zoomer*) is under development.
+- [*Diagram Zoomer*](https://cosmovlad.github.io/white-hole-shadow/): an interactive Penrose diagram of the eternal Schwarzschild spacetime, with the compactification scale driven by zooming.
 
 #### Running the pipeline
 
@@ -16,6 +16,8 @@ python main.py <stage(s)>    # any of: image, penrose, visibility, isoflux, cons
 ```
 
 Figures are written to `figures/`, intermediate data products to `data/`. The test suite runs with `pytest tests/`.
+
+The *Diagram Zoomer* lives in `docs/` (served via GitHub Pages); its geodesic data file `docs/zoomer_data.js` is regenerated with `python export_zoomer.py`.
 
 #### Bibtex entry for citations
 
