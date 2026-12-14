@@ -4,9 +4,8 @@ the white hole Planckian spot.  Diagnostic companion to the (r_m, T)
 constraints figure of Section 4.2 (compute_constraints.py); this
 (M, r_0) variant is not part of the paper.
 
-Underlying physics — RIAF synchrotron (Rayleigh--Jeans) and Planckian spot
-with Wien truncation — is documented in Eqs. F_RIAF, F_spot_integral,
-F_spot_RJ, F_spot_Wien.
+Underlying physics: RIAF synchrotron (Rayleigh--Jeans) and a Planckian spot
+with Wien truncation.
 """
 
 import os
@@ -42,7 +41,7 @@ SQRT3 = np.sqrt(3.0)
 # ---------------------------------------------------------------------------
 
 def F_nu_RIAF_SI(M9, T_e, c_R, nu, D):
-    """RIAF synchrotron flux in the Rayleigh-Jeans limit (Eq. F_RIAF)."""
+    """RIAF synchrotron flux in the Rayleigh-Jeans limit."""
     M_kg = M9 * 1e9 * Msun_SI
     M_len = G_SI * M_kg / c_SI**2
     R_s = c_R * M_len
@@ -53,7 +52,7 @@ def F_nu_RIAF_SI(M9, T_e, c_R, nu, D):
 def F_nu_spot_SI(M9, nu, D):
     """
     White hole Planckian spot flux at the Planck-star radius r_m, observed
-    from infinity.  Dimensionless reduction (see Eq. F_spot_integral and
+    from infinity.  Dimensionless reduction (see
     planck_integrals.planck_xdx_integral): the integrand g^3 B_nu(nu/g, T)
     b db becomes (2 h nu^3 / c^2) (r_m^2 / alpha^2) x / (exp(x) - 1) dx
     after change of variable to x = h nu / (g k_B T).

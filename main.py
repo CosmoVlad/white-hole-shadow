@@ -2,7 +2,7 @@
 Orchestrator: runs the pipeline scripts in sequence.
 
 Usage:
-    python main.py              # run all implemented phases
+    python main.py              # run the default stages (collapse excluded)
     python main.py image        # geodesic library + image only
     python main.py penrose      # Penrose diagram only
     python main.py visibility   # visibility analysis only
@@ -15,7 +15,6 @@ import compute_image
 import compute_penrose
 import compute_visibility
 import compute_collapse
-import compute_isoflux
 import compute_constraints
 
 STAGES = {
@@ -23,11 +22,10 @@ STAGES = {
     'penrose':     compute_penrose.main,
     'visibility':  compute_visibility.main,
     'collapse':    compute_collapse.main,
-    'isoflux':     compute_isoflux.main,
     'constraints': compute_constraints.main,
 }
 
-ALL_ORDER = ['image', 'penrose', 'visibility', 'isoflux', 'constraints']  # collapse excluded by default
+ALL_ORDER = ['image', 'penrose', 'visibility', 'constraints']  # collapse excluded by default
 
 
 def main():

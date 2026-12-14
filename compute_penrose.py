@@ -17,7 +17,7 @@ import os
 import numpy as np
 from scipy.integrate import solve_ivp
 
-from coordinates import schwarzschild_to_compactified, schwarzschild_to_ks, ks_to_compactified
+from coordinates import schwarzschild_to_compactified
 from diagram import PenroseDiagram
 from helpers import apply_global_plot_settings, load_config
 
@@ -146,40 +146,8 @@ def _shade_disk_annulus(ax, r_in, r_out, scale):
     ax.fill(u_poly, v_poly, color='seagreen', alpha=0.15, zorder=0)
 
 
-# ===================================================================
-# Main
-# ===================================================================
-
-def main():
-    config = load_config()
-    apply_global_plot_settings(config.get('plot_settings', {}))
-
-    physics = config.get('physics', {})
-    img_cfg = config.get('image', {})
-    geo_cfg = config.get('geodesic_library', {})
-
-    pen_cfg = config.get('penrose', {})
-    r_obs = float(physics.get('r_observer', 500.0))
-    r_in = float(physics.get('r_in', 6.0))
-    r_out = float(physics.get('r_out', 30.0))
-    r_min = float(pen_cfg.get('r_min', physics.get('r_min', 1.0)))
-    r_cutoff = float(geo_cfg.get('r_cutoff', 0.01))
-    scale = float(img_cfg.get('scale', 2.0))
-    fov_bcrit = float(img_cfg.get('fov_bcrit', 4.0))
-    alpha_max = fov_bcrit * BCRIT
-
-    # --- Set up diagram ---
-    diagram = PenroseDiagram(
-        scale=scale,
-        grid_r_exterior=pen_cfg.get('grid_r_exterior'),
-        grid_r_interior=pen_cfg.get('grid_r_interior'),
-        grid_t=pen_cfg.get('grid_t'),
-    )
-
-    # --- Shading ---
-    _shade_singularity(diagram.ax, r_min, scale)
-    _shade_disk_annulus(diagram.ax, r_in, r_out, scale)
-
+def _draw_eternal_geodesics(diagram, r_obs, r_in, r_out, r_cutoff, alpha_max):
+    """Integrate and draw the colour-coded geodesics through the observer."""
     # --- Geodesic colours (contrasting) ---
     COL_CAP = '#e74c3c'         # red — captured
     COL_SCAT_DISK = '#1a9850'   # green — scattered, disk-crossing
@@ -231,6 +199,43 @@ def main():
 
         tag = 'cap' if is_captured else ('scat+disk' if disk else 'scat')
         print(f"    b={b_val:8.3f}  {tag}")
+
+
+# ===================================================================
+# Main
+# ===================================================================
+
+def main():
+    config = load_config()
+    apply_global_plot_settings(config.get('plot_settings', {}))
+
+    physics = config.get('physics', {})
+    img_cfg = config.get('image', {})
+    geo_cfg = config.get('geodesic_library', {})
+
+    pen_cfg = config.get('penrose', {})
+    r_obs = float(physics.get('r_observer', 500.0))
+    r_in = float(physics.get('r_in', 6.0))
+    r_out = float(physics.get('r_out', 30.0))
+    r_min = float(pen_cfg.get('r_min', physics.get('r_min', 1.0)))
+    r_cutoff = float(geo_cfg.get('r_cutoff', 0.01))
+    scale = float(img_cfg.get('scale', 2.0))
+    fov_bcrit = float(img_cfg.get('fov_bcrit', 4.0))
+    alpha_max = fov_bcrit * BCRIT
+
+    # --- Set up diagram ---
+    diagram = PenroseDiagram(
+        scale=scale,
+        grid_r_exterior=pen_cfg.get('grid_r_exterior'),
+        grid_r_interior=pen_cfg.get('grid_r_interior'),
+        grid_t=pen_cfg.get('grid_t'),
+    )
+
+    # --- Shading ---
+    _shade_singularity(diagram.ax, r_min, scale)
+    _shade_disk_annulus(diagram.ax, r_in, r_out, scale)
+
+    _draw_eternal_geodesics(diagram, r_obs, r_in, r_out, r_cutoff, alpha_max)
 
     # --- Region labels ---
     ax = diagram.ax

@@ -1,16 +1,11 @@
 """
 Iso-flux contours of the white hole spot in the (r_m, T) plane for fixed
 M87* and Sgr A* source parameters.  This is the model-agnostic
-constraints figure for Section 4.2 of Paper/white-hole.tex.
+constraints figure of Section 4.2 of the paper.
 
 Treats the transparency-surface radius r_m (in units of M) and emission
 temperature T at r_m as free parameters of a generic Planckian patch.
-Plots iso-flux contours at three reference levels matched to current and
-future instruments:
-
-  ~ EHT    : 1 Jy        (M87* total compact flux at 230 GHz)
-  ~ ngEHT  : 1 mJy       (photon-ring detection sensitivity, ground array)
-  ~ BHEX   : 10 microJy  (long-baseline visibility sensitivity)
+Plots iso-flux contours of each source at 1 microJy, 1 mJy, 1 Jy and 1 kJy.
 
 Numerical integration uses the full Planck function (no asymptotic
 approximation), so the contours interpolate smoothly through the
@@ -143,14 +138,14 @@ def plot_constraints(config):
     levels_Jy = [1e-6, 1e-3, 1, 1e3]
     labels    = [r'1$\,\mu$Jy', r'1$\,$mJy', r'1$\,$Jy', r'1$\,$kJy']
 
-    cs_M87 = ax.contour(rm_arr, T_arr, F_M87,
-                        levels=levels_Jy,
-                        colors='crimson', linewidths=2.0,
-                        linestyles='solid')
-    cs_SgrA = ax.contour(rm_arr, T_arr, F_SgrA,
-                         levels=levels_Jy,
-                         colors='steelblue', linewidths=2.0,
-                         linestyles='dashed')
+    ax.contour(rm_arr, T_arr, F_M87,
+               levels=levels_Jy,
+               colors='crimson', linewidths=2.0,
+               linestyles='solid')
+    ax.contour(rm_arr, T_arr, F_SgrA,
+               levels=levels_Jy,
+               colors='steelblue', linewidths=2.0,
+               linestyles='dashed')
 
     ax.set_xscale('log')
     ax.set_yscale('log')

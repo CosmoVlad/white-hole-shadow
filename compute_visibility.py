@@ -1,23 +1,21 @@
 """
 Visibility analysis
 
-Loads per-feature observer-sky images produced by compute_image.py and
-computes interferometric visibilities via two complementary methods:
+Per-feature visibility profiles sqrt(<|V|^2>)(q) of the observer-sky image
+(figures/visibility_per_feature.png):
 
-  1. 2D FFT for full visibility maps.
-  2. Hankel decomposition (azimuthal modes + per-mode Hankel transform)
-     for smooth, azimuthally averaged profiles.
-     Methods: QDHT (pyhank, default) or trapezoidal quadrature.
+  - Disk orders (disk_n0, disk_n1, ...): the image is rendered at
+    visibility.resolution, transformed with a zero-padded 2D FFT, and |V|^2
+    is averaged over bins of the baseline length q that are narrow enough
+    to resolve the fringes.
+  - Spot: adaptive quadrature of the known radial profile g^3(b) up to b_c.
+    The analytical exponential of the untruncated profile is overlaid.
 
-The spot visibility is computed via adaptive quadrature on the known
-radial profile g^3(rho), bypassing the polar interpolation noise floor.
-An analytical overlay V(q) ~ exp(-2*pi*q*z) is included for comparison.
-
-Produces:
-  - Per-feature visibility profiles (disk_n0, disk_n1, spot).
-  - Disk n=0 + n=1 comparison (for photon ring literature comparison).
-  - Two-panel 2D visibility maps (disk-only vs disk+spot).
-  - Azimuthally averaged profiles (disk-only vs disk+spot).
+With visibility.extra_figures the script also produces the two-panel 2D
+visibility maps and the mode-sum profiles (azimuthal modes of the polar
+resampled image + Hankel transforms).  These are not used in the paper: the
+polar resampling acts as a low-pass filter, and the mode sum is truncated,
+so they underestimate the disk and ring visibilities at long baselines.
 
 Usage:
     python compute_visibility.py
@@ -74,26 +72,55 @@ def compute_visibility_2d(image, pixel_scale, zero_pad_factor=2):
     return freq, vis_2d
 
 
-def azimuthal_average(freq_grid, vis_2d, n_bins=200):
-    """Compute sqrt(<|V|^2>) in annular bins of k = sqrt(u^2+v^2).
+def ring_averaged_visibility(image, pixel_scale, q_centers, zero_pad_factor=2,
+                             refine=1, workers=4):
+    """sqrt(<|V|^2>) in bins of q centred on q_centers, from the 2D FFT.
 
-    Returns (k_bins, vis_rms) where k_bins are bin centres.
+    V(u, v) = dx^2 * sum I exp[-2 pi i (u x + v y)].  Only |V| enters, so the
+    position of the image origin does not matter.  The bins have the width
+    of the spacing of q_centers.
+
+    The Fourier plane is sampled with the step 1/(zero_pad_factor * refine * L),
+    L = N * pixel_scale, as for an image zero-padded by zero_pad_factor * refine.
+    To keep the memory at that of zero_pad_factor alone, the finer lattice is
+    assembled from refine^2 transforms: the lattice shifted by (s_u, s_v)
+    fractions of a cell is the FFT of the image times a linear phase ramp.
     """
-    U, V = np.meshgrid(freq_grid, freq_grid)
-    Q = np.sqrt(U**2 + V**2)
-    amp2 = np.abs(vis_2d)**2
+    import scipy.fft as sfft
 
-    q_max = freq_grid.max()
-    bin_edges = np.linspace(0, q_max, n_bins + 1)
-    k_bins = 0.5 * (bin_edges[:-1] + bin_edges[1:])
-
-    vis_rms = np.zeros(n_bins)
-    for i in range(n_bins):
-        mask = (Q >= bin_edges[i]) & (Q < bin_edges[i + 1])
-        if np.any(mask):
-            vis_rms[i] = np.sqrt(np.mean(amp2[mask]))
-
-    return k_bins, vis_rms
+    N = image.shape[0]
+    Np = zero_pad_factor * N
+    dq = q_centers[1] - q_centers[0]
+    nb = q_centers.size
+    psum = np.zeros(nb)
+    wsum = np.zeros(nb)
+    k = sfft.fftfreq(Np, d=1.0) * Np               # signed integer frequencies
+    n = np.arange(N)
+    buf = np.zeros((Np, Np), dtype=np.complex128)
+    for iu in range(refine):
+        for iv in range(refine):
+            su, sv = iu / refine, iv / refine
+            buf[:] = 0.0
+            ramp_u = np.exp(-2j * np.pi * su * n / Np)   # along axis 1 (u)
+            ramp_v = np.exp(-2j * np.pi * sv * n / Np)   # along axis 0 (v)
+            buf[:N, :N] = image * ramp_v[:, None] * ramp_u[None, :]
+            V = sfft.fft2(buf, overwrite_x=True, workers=workers)
+            fu = (k + su) / (Np * pixel_scale)
+            fv = (k + sv) / (Np * pixel_scale)
+            for j in range(Np):                        # row by row keeps memory low
+                q = np.hypot(fu, fv[j])
+                idx = np.rint((q - q_centers[0]) / dq).astype(np.int64)
+                ok = (idx >= 0) & (idx < nb)
+                row = V[j]
+                power = (row.real ** 2 + row.imag ** 2)[ok]
+                psum += np.bincount(idx[ok], weights=power, minlength=nb)
+                wsum += np.bincount(idx[ok], minlength=nb)
+            if V is not buf:
+                del V
+    out = np.full(nb, np.nan)
+    good = wsum > 0
+    out[good] = np.sqrt(psum[good] / wsum[good]) * pixel_scale ** 2
+    return out
 
 
 def _decompose_polar(image, alpha, beta, n_rho=500, n_phi=360):
@@ -251,9 +278,9 @@ def _plot_visibility_2d(freq, vis_disk, vis_full, filename):
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
 
-    im1 = ax1.imshow(amp_disk, extent=extent, origin='lower',
-                     norm=mcolors.LogNorm(vmin=vmin, vmax=vmax),
-                     cmap='inferno', aspect='equal')
+    ax1.imshow(amp_disk, extent=extent, origin='lower',
+               norm=mcolors.LogNorm(vmin=vmin, vmax=vmax),
+               cmap='inferno', aspect='equal')
     ax1.set_title('Disk only')
     ax1.set_xlabel(r'$u\;[1/M]$')
     ax1.set_ylabel(r'$v\;[1/M]$')
@@ -333,7 +360,7 @@ def _spot_visibility_quadrature(k, r_min, r_obs):
 
 
 def _plot_per_feature_profile(feature_profiles, filename, config=None):
-    """Per-feature azimuthally averaged visibility (all features).
+    """Per-feature azimuthally averaged visibility (disk, ring, spot).
 
     All curves solid (the small-scale oscillations render poorly with
     dashed/dotted styles); the analytical spot envelope is dashed.
@@ -350,31 +377,26 @@ def _plot_per_feature_profile(feature_profiles, filename, config=None):
         'spot':    ('C3', '-', 'WH spot'),
     }
 
-    cumulative = None
+    # the disk is drawn over the ring, the spot over both
+    zorders = {'disk_n0': 3, 'disk_n1': 2, 'spot': 4}
     for name in ['disk_n0', 'disk_n1', 'spot']:
         if name not in feature_profiles:
             continue
         q, avg = feature_profiles[name]
         color, ls, label = styles[name]
-        ax.semilogy(q, avg, color=color, ls=ls, lw=1.2, label=label)
-
-        if cumulative is None:
-            cumulative = avg.copy()
-        else:
-            cumulative = cumulative + avg
-
-    if cumulative is not None:
-        ax.semilogy(q, cumulative, 'k-', lw=1.2, label='Total')
+        ax.semilogy(q, avg, color=color, ls=ls, lw=1.2, label=label,
+                    zorder=zorders[name])
 
     # Overlay analytical spot visibility
     if config is not None and 'spot' in feature_profiles:
         physics = config.get('physics', {})
         r_min = float(physics.get('r_min', 1.0))
-        r_obs = float(physics.get('r_observer', 500.0))
+        from compute_image import image_observer_radius
+        r_obs = image_observer_radius(config)
         q_spot = feature_profiles['spot'][0]
         V_an = _spot_visibility_analytic(q_spot, r_min, r_obs)
         ax.semilogy(q_spot, V_an, color='k', ls='--', lw=1.2, alpha=0.9,
-                    label=r'Spot (analytical)')
+                    label=r'Spot (analytical)', zorder=5)
 
     ax.set_xlabel(r'$q = \sqrt{u^2+v^2}\;[1/M]$')
     ax.set_ylabel(r'$\sqrt{\langle|V|^2\rangle}$')
@@ -454,57 +476,65 @@ def main():
     config = load_config()
     apply_global_plot_settings(config.get('plot_settings', {}))
 
-    vis_cfg = config.get('visibility', {})
-    zero_pad = int(vis_cfg.get('zero_pad_factor', 2))
-    blur_sigma = float(vis_cfg.get('gaussian_blur_sigma', 0))
-    hankel_method = vis_cfg.get('hankel_method', 'qdht')
+    from compute_image import (load_library, compute_observer_image,
+                               image_observer_radius)
+
+    vis_cfg = config['visibility']
+    zero_pad = int(vis_cfg['zero_pad_factor'])
+    refine = int(vis_cfg['lattice_refinement'])
+    n_vis = int(vis_cfg['resolution'])
+    q = np.linspace(1e-4, float(vis_cfg['q_max']), int(vis_cfg['n_q']))
+    r_min = float(config['physics']['r_min'])
+    r_obs = image_observer_radius(config)
 
     # ------------------------------------------------------------------
-    # Load per-feature images
+    # Per-feature visibility profiles
     # ------------------------------------------------------------------
-    images, alpha, beta = _load_feature_images()
-    pixel_scale = alpha[1] - alpha[0]  # M per pixel
-    N = len(alpha)
+    library = load_library('data/geodesic_library.npz')
+    if abs(library['r_observer'] - r_obs) > 0.01:
+        raise SystemExit("data/geodesic_library.npz was built for another "
+                         "observer radius; run compute_image.py first")
+    Alpha, _, big = compute_observer_image(library, config, resolution=n_vis)
+    dx = Alpha[0, 1] - Alpha[0, 0]
     print(f"\nVisibility analysis")
-    print(f"  {len(images)} features, {N}x{N}, "
-          f"pixel_scale={pixel_scale:.4f} M/px, zero_pad={zero_pad}, "
-          f"hankel={hankel_method}")
-
-    # ------------------------------------------------------------------
-    # 5.0: Per-feature Hankel visibility profiles
-    # ------------------------------------------------------------------
-    physics = config.get('physics', {})
-    r_min = float(physics.get('r_min', 1.0))
-    r_obs = float(physics.get('r_observer', 500.0))
+    print(f"  {n_vis}x{n_vis}, pixel_scale={dx:.4f} M/px, zero_pad={zero_pad}, "
+          f"refinement={refine}, Fourier step={1.0 / (zero_pad * refine * n_vis * dx):.4f}, "
+          f"bin width={q[1] - q[0]:.4f}, Nyquist={0.5 / dx:.1f}, q <= {q[-1]:.2f}")
 
     feature_profiles = {}
-    for name, img in images.items():
-        if img.max() == 0:
+    for name in ('disk_n0', 'disk_n1'):     # the direct image and the photon ring
+        if big[name].max() == 0:
             continue
-        if name == 'spot':
-            # Use adaptive quadrature for the axisymmetric spot
-            # (avoids polar interpolation noise floor)
-            k_ref, _ = hankel_visibility(img, alpha, beta,
-                                         method=hankel_method)
-            k_h = k_ref
-            rms = _spot_visibility_quadrature(k_h, r_min, r_obs)
-            print(f"    {name}: rms_vis max={rms.max():.4e} (quadrature)")
-        else:
-            k_h, rms = hankel_visibility(img, alpha, beta,
-                                         method=hankel_method)
-            print(f"    {name}: rms_vis max={rms.max():.4e}")
-        feature_profiles[name] = (k_h, rms)
+        rms = ring_averaged_visibility(big[name], dx, q, zero_pad, refine)
+        feature_profiles[name] = (q, rms)
+        print(f"    {name}: rms_vis max={np.nanmax(rms):.4e}")
+    # Adaptive quadrature for the axisymmetric spot
+    rms = _spot_visibility_quadrature(q, r_min, r_obs)
+    feature_profiles['spot'] = (q, rms)
+    print(f"    spot: rms_vis max={rms.max():.4e} (quadrature)")
+    del big
 
     os.makedirs('figures', exist_ok=True)
     _plot_per_feature_profile(feature_profiles,
                               'figures/visibility_per_feature.png',
                               config=config)
+
+    if not bool(vis_cfg['extra_figures']):
+        return
+
+    # ------------------------------------------------------------------
+    # Extra figures (not used in the paper), from the stored images
+    # ------------------------------------------------------------------
+    blur_sigma = float(vis_cfg.get('gaussian_blur_sigma', 0))
+    hankel_method = vis_cfg.get('hankel_method', 'qdht')
+    images, alpha, beta = _load_feature_images()
+    pixel_scale = alpha[1] - alpha[0]  # M per pixel
+    N = len(alpha)
+
     _plot_disk_ring_profile(feature_profiles,
                             'figures/visibility_disk_ring.png')
 
-    # ------------------------------------------------------------------
-    # 5.2: Composite images (disk-only and disk+spot)
-    # ------------------------------------------------------------------
+    # Composite images (disk-only and disk+spot)
     disk_keys = [k for k in images if k.startswith('disk_')]
     image_disk = sum(images[k] for k in disk_keys)
     image_full = sum(images.values())
@@ -518,15 +548,11 @@ def main():
         vis_full = _apply_gaussian_blur(vis_full, freq, blur_sigma,
                                         pixel_scale, zero_pad, N)
 
-    # ------------------------------------------------------------------
-    # 5.3: 2D visibility maps
-    # ------------------------------------------------------------------
+    # 2D visibility maps
     _plot_visibility_2d(freq, vis_disk, vis_full,
                         'figures/visibility_2d.png')
 
-    # ------------------------------------------------------------------
-    # 5.4: Azimuthally averaged profiles (Hankel method)
-    # ------------------------------------------------------------------
+    # Azimuthally averaged profiles (mode sum)
     k_disk, rms_disk = hankel_visibility(image_disk, alpha, beta,
                                          method=hankel_method)
     k_full, rms_full = hankel_visibility(image_full, alpha, beta,
@@ -536,7 +562,7 @@ def main():
 
 
 def _apply_gaussian_blur(vis, freq, sigma, pixel_scale, zero_pad, N):
-    """Apply Gaussian blur in the Fourier domain (Eq. 5.1 of plan)."""
+    """Apply Gaussian blur in the Fourier domain."""
     U, V = np.meshgrid(freq, freq)
     kernel = np.exp(-2.0 * (np.pi * sigma / (zero_pad * N))**2
                     * (U**2 + V**2))

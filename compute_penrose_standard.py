@@ -2,7 +2,7 @@
 Side-by-side Penrose diagrams of the eternal Schwarzschild spacetime and of the
 collapse spacetime (dust shell) in the standard (S = 1) compactification, with
 two stationary observers in each panel.  Motivates the observer-adapted
-rescaling in \S 2.1.
+rescaling of Section 2 of the paper.
 
 Usage:
     python compute_penrose_standard.py
@@ -43,6 +43,38 @@ def _annotate_observer(ax, xy, xytext, label, rad=-0.3):
     ax.annotate(label, xy, xytext=xytext,
                 ha='center', va='center', fontsize=FS_ANNOT, zorder=10,
                 arrowprops=arrowprops)
+
+
+def draw_infinity_labels(ax, left=True):
+    """Infinity labels of the right exterior and, optionally, of the left one.
+
+    Offsets are perpendicular to the diagonal boundaries and tuned for the
+    two-panel layout of this module (fig_h = 6).
+    """
+    off = 0.09
+    ax.text(3 * np.pi / 8 + off, np.pi / 8 + off, r'$\mathscr{I}^+$',
+            ha='center', va='center', rotation=-45, fontsize=FS_INFTY)
+    ax.text(3 * np.pi / 8 + off, -np.pi / 8 - off, r'$\mathscr{I}^-$',
+            ha='center', va='center', rotation=45, fontsize=FS_INFTY)
+    if left:
+        ax.text(-3 * np.pi / 8 - off, np.pi / 8 + off, r'$\mathscr{I}^+$',
+                ha='center', va='center', rotation=45, fontsize=FS_INFTY)
+        ax.text(-3 * np.pi / 8 - off, -np.pi / 8 - off, r'$\mathscr{I}^-$',
+                ha='center', va='center', rotation=-45, fontsize=FS_INFTY)
+    ax.text(np.pi / 2 + 0.04, 0, r'$i^0$',
+            ha='left', va='center', fontsize=FS_INFTY)
+    if left:
+        ax.text(-np.pi / 2 - 0.04, 0, r'$i^0$',
+                ha='right', va='center', fontsize=FS_INFTY)
+    ax.text(np.pi / 4, np.pi / 4 + 0.05, r'$i^+$',
+            ha='center', va='bottom', fontsize=FS_INFTY)
+    ax.text(np.pi / 4, -np.pi / 4 - 0.05, r'$i^-$',
+            ha='center', va='top', fontsize=FS_INFTY)
+    if left:
+        ax.text(-np.pi / 4, np.pi / 4 + 0.05, r'$i^+$',
+                ha='center', va='bottom', fontsize=FS_INFTY)
+        ax.text(-np.pi / 4, -np.pi / 4 - 0.05, r'$i^-$',
+                ha='center', va='top', fontsize=FS_INFTY)
 
 
 def _plot_rmin(ax, r_min, scale, hemispheres=('right', 'left'), u_min=None):
@@ -101,28 +133,8 @@ def _draw_eternal_panel(ax, scale, grid_r_exterior, grid_r_interior, grid_t,
     ax.plot(u_inf_left, u_inf_left + np.pi / 2, 'k-', lw=LW_BDY)
     ax.plot(u_inf_left, -u_inf_left - np.pi / 2, 'k-', lw=LW_BDY)
 
-    # Infinity labels — offset perpendicular to the diagonal boundary
-    off = 0.09
-    ax.text(3 * np.pi / 8 + off, np.pi / 8 + off, r'$\mathscr{I}^+$',
-            ha='center', va='center', rotation=-45, fontsize=FS_INFTY)
-    ax.text(3 * np.pi / 8 + off, -np.pi / 8 - off, r'$\mathscr{I}^-$',
-            ha='center', va='center', rotation=45, fontsize=FS_INFTY)
-    ax.text(-3 * np.pi / 8 - off, np.pi / 8 + off, r'$\mathscr{I}^+$',
-            ha='center', va='center', rotation=45, fontsize=FS_INFTY)
-    ax.text(-3 * np.pi / 8 - off, -np.pi / 8 - off, r'$\mathscr{I}^-$',
-            ha='center', va='center', rotation=-45, fontsize=FS_INFTY)
-    ax.text(np.pi / 2 + 0.04, 0, r'$i^0$',
-            ha='left', va='center', fontsize=FS_INFTY)
-    ax.text(-np.pi / 2 - 0.04, 0, r'$i^0$',
-            ha='right', va='center', fontsize=FS_INFTY)
-    ax.text(np.pi / 4, np.pi / 4 + 0.05, r'$i^+$',
-            ha='center', va='bottom', fontsize=FS_INFTY)
-    ax.text(np.pi / 4, -np.pi / 4 - 0.05, r'$i^-$',
-            ha='center', va='top', fontsize=FS_INFTY)
-    ax.text(-np.pi / 4, np.pi / 4 + 0.05, r'$i^+$',
-            ha='center', va='bottom', fontsize=FS_INFTY)
-    ax.text(-np.pi / 4, -np.pi / 4 - 0.05, r'$i^-$',
-            ha='center', va='top', fontsize=FS_INFTY)
+    # Infinity labels
+    draw_infinity_labels(ax, left=True)
 
     # Coordinate grid
     gc, ga, gw = 'gray', 0.4, LW_GRID
@@ -222,18 +234,8 @@ def _draw_collapse_panel(ax, scale, t_shift, r_star_initial, r_cutoff,
                               draw_infty_labels=False)
     _draw_star_surface(ax, u_star_pen, v_star_pen, u_poly, v_poly)
 
-    # Infinity labels matching the eternal panel (smaller offset at fig_h = 10)
-    off = 0.09
-    ax.text(3 * np.pi / 8 + off, np.pi / 8 + off, r'$\mathscr{I}^+$',
-            ha='center', va='center', rotation=-45, fontsize=FS_INFTY)
-    ax.text(3 * np.pi / 8 + off, -np.pi / 8 - off, r'$\mathscr{I}^-$',
-            ha='center', va='center', rotation=45, fontsize=FS_INFTY)
-    ax.text(np.pi / 2 + 0.04, 0, r'$i^0$',
-            ha='left', va='center', fontsize=FS_INFTY)
-    ax.text(np.pi / 4, np.pi / 4 + 0.05, r'$i^+$',
-            ha='center', va='bottom', fontsize=FS_INFTY)
-    ax.text(np.pi / 4, -np.pi / 4 - 0.05, r'$i^-$',
-            ha='center', va='top', fontsize=FS_INFTY)
+    # Infinity labels matching the eternal panel
+    draw_infinity_labels(ax, left=False)
 
     # Region labels (inside each region, clear of the stellar interior and singularity)
     ax.text(np.pi / 3, 0.18, r'$\mathrm{I}$',
@@ -273,25 +275,9 @@ def _draw_collapse_panel(ax, scale, t_shift, r_star_initial, r_cutoff,
 # Main
 # =====================================================================
 
-def main():
-    config = load_config()
-    apply_global_plot_settings(config.get('plot_settings', {}))
-
-    physics = config.get('physics', {})
-    pen_cfg = config.get('penrose', {})
-    geo_cfg = config.get('geodesic_library', {})
-
-    r_close = 5.0
-    r_distant = 12.0
-    r_min = float(pen_cfg.get('r_min', physics.get('r_min', 0.5)))
-    r_star_initial = float(physics.get('r_star_initial', 20.0))
-    r_cutoff = float(geo_cfg.get('r_cutoff', 0.01))
-
-    grid_r_ext = pen_cfg.get('grid_r_exterior')
-    grid_r_int = pen_cfg.get('grid_r_interior')
-    grid_t = pen_cfg.get('grid_t', [-10, -5, -2, 0, 2, 5, 10])
-    grid_t = [float(t) for t in grid_t]
-
+def two_panel_layout(r_star_initial, r_cutoff):
+    """Geometry of the eternal + collapse two-panel figure (shared with the
+    rescaled geodesics figure, so that both figures have the same proportions)."""
     # Vertical extent: crop to just cover the content (diamond corners + labels)
     y_bottom, y_top = -np.pi / 4 - 0.15, np.pi / 4 + 0.15
     y_range = y_top - y_bottom
@@ -300,7 +286,8 @@ def main():
     x_right_pad = 0.50
 
     # Eternal width (full diamond + annotation space)
-    w_eternal = (np.pi / 2 + x_right_pad) - (-np.pi / 2 - 0.12)
+    x_left_eternal = -np.pi / 2 - 0.12
+    w_eternal = (np.pi / 2 + x_right_pad) - x_left_eternal
 
     # Collapse width (estimate x_left from star surface, plus annotation space)
     r_star, v_star = _star_surface_cycloid(r_star_initial,
@@ -316,11 +303,43 @@ def main():
 
     fig_h = 6.0
     total_w = fig_h * (w_eternal + w_collapse) / y_range
-    fig, axes = plt.subplots(1, 2, figsize=(total_w, fig_h),
-                             gridspec_kw={'width_ratios': [w_eternal, w_collapse],
-                                          'wspace': 0.02})
+    return dict(y_bottom=y_bottom, y_top=y_top, x_right_pad=x_right_pad,
+                x_left_eternal=x_left_eternal, x_left_col=x_left_col,
+                x_left_matter=ul,
+                w_eternal=w_eternal, w_collapse=w_collapse,
+                fig_h=fig_h, total_w=total_w)
 
-    print("\nPenrose standard-coords comparison (S = 1)")
+
+def make_two_panel_figure(layout):
+    """Empty two-panel figure with the shared geometry."""
+    return plt.subplots(1, 2, figsize=(layout['total_w'], layout['fig_h']),
+                        gridspec_kw={'width_ratios': [layout['w_eternal'],
+                                                      layout['w_collapse']],
+                                     'wspace': 0.02})
+
+
+def build_figure(config):
+    """Draw the standard (S = 1) two-panel figure and return it unsaved."""
+    physics = config.get('physics', {})
+    pen_cfg = config.get('penrose', {})
+    geo_cfg = config.get('geodesic_library', {})
+
+    r_close = 5.0
+    r_distant = 12.0
+    r_min = float(pen_cfg.get('r_min', physics.get('r_min', 0.5)))
+    r_star_initial = float(physics.get('r_star_initial', 20.0))
+    r_cutoff = float(geo_cfg.get('r_cutoff', 0.01))
+
+    grid_r_ext = pen_cfg.get('grid_r_exterior')
+    grid_r_int = pen_cfg.get('grid_r_interior')
+    grid_t = pen_cfg.get('grid_t', [-10, -5, -2, 0, 2, 5, 10])
+    grid_t = [float(t) for t in grid_t]
+
+    layout = two_panel_layout(r_star_initial, r_cutoff)
+    y_bottom, y_top = layout['y_bottom'], layout['y_top']
+    x_right_pad = layout['x_right_pad']
+    fig, axes = make_two_panel_figure(layout)
+
     _draw_eternal_panel(axes[0], scale=1.0,
                         grid_r_exterior=grid_r_ext,
                         grid_r_interior=grid_r_int,
@@ -335,6 +354,15 @@ def main():
                          r_close=r_close, r_distant=r_distant,
                          x_right_pad=x_right_pad, r_min=r_min)
     axes[1].set_ylim(y_bottom, y_top)
+    return fig
+
+
+def main():
+    config = load_config()
+    apply_global_plot_settings(config.get('plot_settings', {}))
+
+    print("\nPenrose standard-coords comparison (S = 1)")
+    fig = build_figure(config)
 
     os.makedirs('figures', exist_ok=True)
     outpath = 'figures/penrose_standard_observers.png'

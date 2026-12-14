@@ -1,9 +1,9 @@
 """
 Verification tests for coordinates.py
 
-Subtask 1.1: Coordinate round-trip tests
-Subtask 1.2: Validate EF-to-compactified mapping
-Subtask 1.3: Impact parameter classification
+1. Coordinate round-trip tests
+2. EF-to-compactified mapping
+3. Impact parameter classification
 """
 
 import numpy as np
@@ -23,14 +23,14 @@ from coordinates import (
 )
 
 # ---------------------------------------------------------------------------
-# Tolerances (as specified in the project plan)
+# Tolerances
 # ---------------------------------------------------------------------------
 TOL_ROUNDTRIP = 1e-10   # exact round-trips
 TOL_CROSSMETHOD = 1e-6  # cross-method comparisons
 
 
 # ===================================================================
-# Subtask 1.1  —  Coordinate round-trip tests
+# 1. Coordinate round-trip tests
 # ===================================================================
 
 class TestKSCompactifiedRoundTrip:
@@ -182,7 +182,7 @@ class TestDirectVsTwoStepCompactified:
 
 
 # ===================================================================
-# Subtask 1.2  —  Validate EF-to-compactified mapping
+# 2. EF-to-compactified mapping
 # ===================================================================
 
 def _r_star(r):
@@ -320,7 +320,7 @@ class TestSafeArctanExpSaturation:
 
 
 # ===================================================================
-# Subtask 1.3  —  Impact parameter classification
+# 3. Impact parameter classification
 # ===================================================================
 
 def _r_star_traj(r):

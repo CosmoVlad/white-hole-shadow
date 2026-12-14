@@ -2,7 +2,7 @@
 1D geodesic library and observer-sky image
 
 Part 1 — Builds the 1D geodesic library: integrates the orbital-plane
-equation dr/dPhi for a dense array of impact parameters b, computes
+equations in u = 1/r for a dense array of impact parameters b, computes
 g-factors (disk + bright spot), and fits a CubicSpline for scattered
 rays.  Saves the library to disk for reuse by compute_penrose.py and
 compute_visibility.py.  Auto-rebuilds when config parameters change.
@@ -25,7 +25,8 @@ import time
 
 import numpy as np
 from scipy.integrate import solve_ivp, quad
-from scipy.interpolate import CubicSpline, RegularGridInterpolator
+from scipy.interpolate import (CubicHermiteSpline, CubicSpline,
+                               RegularGridInterpolator)
 from scipy.optimize import brentq
 
 from helpers import apply_global_plot_settings, load_config
@@ -64,68 +65,71 @@ def _effective_R(u, b):
     return 1.0 / (b * b) - u * u + 2.0 * u * u * u
 
 
-def integrate_single_geodesic(b, r_obs, r_cutoff, Phi_max=200.0):
-    """Integrate one orbital-plane geodesic via the Binet equation.
+def integrate_single_geodesic(b, r_obs, r_cutoff, Phi_max=200.0,
+                              return_drift=False):
+    """Integrate one orbital-plane geodesic in a form regular at turning points.
 
-    du/dPhi = +/- sqrt(1/b^2 - u^2(1-2u)),   u = 1/r
+    State (u, p) with u = 1/r and p = du/dPhi:
 
-    Returns (Phi_arr, r_arr, is_captured).
+        du/dPhi = p,    dp/dPhi = -u + 3 u^2.
+
+    The first integral p^2 = 1/b^2 - u^2 (1 - 2u) fixes the initial slope
+    and serves as an accuracy monitor.  No square root enters the
+    right-hand side, so a turning point needs no special treatment.
+
+    Returns (Phi_arr, r_arr, dudPhi_arr, is_captured), sampled at the steps
+    of the solver.  The slope p is kept for cubic Hermite interpolation
+    between the steps.  With return_drift=True, also returns the largest
+    violation of the first integral along the ray, normalized by the sum
+    of the magnitudes of its terms.
     """
     # Radial infall
     if b < 1e-12:
-        return np.array([0.0, 0.0]), np.array([r_obs, r_cutoff]), True
+        out = (np.array([0.0, 0.0]), np.array([r_obs, r_cutoff]),
+               np.array([0.0, 0.0]), True)
+        return out + (0.0,) if return_drift else out
 
     u_obs = 1.0 / r_obs
     u_cut = 1.0 / r_cutoff
+    p_obs = np.sqrt(_effective_R(u_obs, b))   # inward-directed at the observer
 
-    # --- events ---
-    def event_turning(Phi, state):
-        return _effective_R(state[0], b)
-    event_turning.terminal = True
-    event_turning.direction = -1
+    def deriv(Phi, state):
+        u = state[0]
+        return [state[1], -u + 3.0 * u * u]
 
     def event_singularity(Phi, state):
         return u_cut - state[0]
     event_singularity.terminal = True
     event_singularity.direction = -1
 
-    # --- inward leg: du/dPhi = +sqrt(R) ---
-    def deriv_in(Phi, state):
-        return [np.sqrt(max(_effective_R(state[0], b), 0.0))]
-
-    sol_in = solve_ivp(deriv_in, [0.0, Phi_max], [u_obs],
-                       events=[event_turning, event_singularity],
-                       rtol=1e-10, atol=1e-12, max_step=0.1)
-
-    Phi_in = sol_in.t
-    u_in = sol_in.y[0]
-
-    # singularity or Phi_max reached → captured
-    if sol_in.t_events[1].size > 0 or sol_in.t_events[0].size == 0:
-        return Phi_in, 1.0 / u_in, True
-
-    # --- turning point → outward leg: du/dPhi = -sqrt(R) ---
-    u_tp = float(sol_in.y_events[0][0, 0])
-    Phi_tp = float(sol_in.t_events[0][0])
-
     def event_escape(Phi, state):
         return state[0] - u_obs
     event_escape.terminal = True
     event_escape.direction = -1
 
-    def deriv_out(Phi, state):
-        return [-np.sqrt(max(_effective_R(state[0], b), 0.0))]
+    sol = solve_ivp(deriv, [0.0, Phi_max], [u_obs, p_obs],
+                    events=[event_singularity, event_escape],
+                    rtol=1e-10, atol=1e-12, max_step=0.1)
 
-    # small kick off the turning point to avoid zero derivative
-    sol_out = solve_ivp(deriv_out,
-                        [Phi_tp, Phi_tp + Phi_max],
-                        [u_tp * (1.0 - 1e-10)],
-                        events=[event_escape],
-                        rtol=1e-10, atol=1e-12, max_step=0.1)
+    u, p = sol.y
+    # a ray that does not return to the observer radius is captured
+    is_captured = sol.t_events[1].size == 0
+    out = (sol.t, 1.0 / u, p, is_captured)
+    if not return_drift:
+        return out
 
-    Phi_all = np.concatenate([Phi_in, sol_out.t[1:]])
-    u_all = np.concatenate([u_in, sol_out.y[0][1:]])
-    return Phi_all, 1.0 / u_all, False
+    inv_b2 = 1.0 / (b * b)
+    residual = p * p + u * u - 2.0 * u**3 - inv_b2
+    scale = p * p + u * u + 2.0 * u**3 + inv_b2
+    return out + (float(np.max(np.abs(residual) / scale)),)
+
+
+def image_observer_radius(config):
+    """Observer radius r_0 of the sky image and of the visibilities.
+
+    It is separate from physics.r_observer, the observer of the Penrose diagrams.
+    """
+    return float(config['image']['r_observer'])
 
 
 def build_geodesic_library(config):
@@ -133,7 +137,7 @@ def build_geodesic_library(config):
     physics = config.get('physics', {})
     geo_cfg = config.get('geodesic_library', {})
 
-    r_obs = physics.get('r_observer', 500.0)
+    r_obs = image_observer_radius(config)
     r_min = physics.get('r_min', 0.1)
     r_cutoff = geo_cfg.get('r_cutoff', 0.01)
     b_max = geo_cfg.get('b_max_ratio', 2.0) * BCRIT
@@ -151,27 +155,23 @@ def build_geodesic_library(config):
     Phi_total = np.zeros(N)
     Phi_arrays = []
     r_arrays = []
+    dudPhi_arrays = []
 
     t0 = time.time()
     for i, b_val in enumerate(b_array):
         if (i + 1) % 500 == 0 or i == N - 1:
             print(f"  [{i+1}/{N}] b={b_val:.6f}  ({time.time()-t0:.1f}s)")
 
-        Phi, r, capt = integrate_single_geodesic(b_val, r_obs, r_cutoff)
+        Phi, r, dudPhi, capt = integrate_single_geodesic(b_val, r_obs, r_cutoff)
         is_captured[i] = capt
         Phi_total[i] = Phi[-1]
         Phi_arrays.append(Phi.copy())
         r_arrays.append(r.copy())
+        dudPhi_arrays.append(dudPhi.copy())
 
     elapsed = time.time() - t0
     n_cap = int(np.sum(is_captured))
     print(f"\nDone in {elapsed:.1f}s: {n_cap} captured, {N - n_cap} scattered")
-
-    # --- Precompute g_spot for captured rays ---
-    g_spot_arr = np.full(N, np.nan)
-    mask_spot = b_array < BCRIT
-    if np.any(mask_spot):
-        g_spot_arr[mask_spot] = g_spot(b_array[mask_spot], r_min, r_obs)
 
     # --- Demagnification spline (scattered rays) ---
     mask_scat = ~is_captured & (Phi_total > 0)
@@ -193,7 +193,7 @@ def build_geodesic_library(config):
         'Phi_total': Phi_total,
         'Phi_arrays': Phi_arrays,
         'r_arrays': r_arrays,
-        'g_spot': g_spot_arr,
+        'dudPhi_arrays': dudPhi_arrays,
         'spline_scattered': spline_scattered,
         'spline_scat_Phi': Phi_sorted[unique],
         'spline_scat_b': b_sorted[unique],
@@ -208,7 +208,7 @@ def build_geodesic_library(config):
 # ===================================================================
 
 def g_disk(r_emit, b_phi, r_observer):
-    """Disk g-factor (paper eq:g_disk_body).
+    """Disk g-factor (Section 3.2 of the paper).
 
     g = sqrt(1-3/r) / [sqrt(1-2/r_obs) * (1 - b_phi * Omega(r))]
 
@@ -221,7 +221,7 @@ def g_disk(r_emit, b_phi, r_observer):
 
 
 def g_spot(b, r_min, r_observer):
-    """Spot g-factor (paper eq:g_spot_body).
+    """Spot g-factor (Section 3.1 of the paper).
 
     g = [sqrt(1-2/r_obs) * sqrt(1/(2/r_min - 1) + b^2/r_min^2)]^{-1}
 
@@ -239,21 +239,27 @@ def g_spot(b, r_min, r_observer):
 def _deflection_by_quadrature(b, r_obs):
     """Total azimuthal sweep via numerical quadrature (independent check).
 
-    Phi_total = 2 * integral_{r_tp}^{r_obs} b / (r^2 sqrt(R)) dr
+    Phi_total = 2 * integral_{r_tp}^{r_obs} b / (r^2 sqrt(R)) dr,
+
+    evaluated in the variable s with r = r_tp + s^2, which removes the
+    inverse-square-root singularity of the integrand at the turning point.
     """
     def R_of_r(r):
         return 1.0 - (b**2 / r**2) * (1.0 - 2.0 / r)
 
     try:
-        r_tp = brentq(R_of_r, 3.0 + 1e-8, r_obs)
+        r_tp = brentq(R_of_r, 3.0 + 1e-12, r_obs, xtol=1e-15, rtol=1e-15)
     except ValueError:
         return np.nan
 
-    def integrand(r):
+    def integrand(s):
+        r = r_tp + s * s
         R = R_of_r(r)
-        return b / (r * r * np.sqrt(max(R, 1e-30))) if R > 0 else 0.0
+        return 2.0 * s * b / (r * r * np.sqrt(R)) if (s > 0 and R > 0) else 0.0
 
-    Phi_half, _ = quad(integrand, r_tp + 1e-10, r_obs, limit=500)
+    Phi_half, _ = quad(integrand, 0.0, np.sqrt(r_obs - r_tp), limit=2000,
+                       epsabs=1e-13, epsrel=1e-13,
+                       points=[1e-3, 1e-2, 0.1, 1.0, 3.0])
     return 2.0 * Phi_half
 
 
@@ -327,9 +333,13 @@ def validate_library(library):
         if np.isnan(phi_quad):
             continue
         rel = abs(phi_ode - phi_quad) / phi_quad
-        tag = "OK" if rel < 1e-4 else "WARN"
+        tag = "OK" if rel < 1e-5 else "WARN"
+        drift = integrate_single_geodesic(b_act, r_obs, library['r_cutoff'],
+                                          return_drift=True)[4]
         print(f"   b={b_act:8.4f}  ODE={phi_ode:.8f}  "
-              f"quad={phi_quad:.8f}  rel={rel:.2e}  [{tag}]")
+              f"quad={phi_quad:.8f}  rel={rel:.2e}  [{tag}]  "
+              f"first-integral drift={drift:.1e}")
+        assert drift < 1e-8, "First integral not conserved"
 
     # --- 5. Spot g-factor sanity ---
     print(f"\n5. Spot g-factor (r_min={r_min}):")
@@ -372,6 +382,7 @@ def save_library(library, path='data/geodesic_library.npz'):
     # flatten variable-length trajectory arrays
     Phi_flat = np.concatenate(library['Phi_arrays'])
     r_flat = np.concatenate(library['r_arrays'])
+    dudPhi_flat = np.concatenate(library['dudPhi_arrays'])
     lengths = np.array([len(p) for p in library['Phi_arrays']])
     offsets = np.concatenate([[0], np.cumsum(lengths)])
 
@@ -382,8 +393,8 @@ def save_library(library, path='data/geodesic_library.npz'):
         Phi_total=library['Phi_total'],
         Phi_flat=Phi_flat,
         r_flat=r_flat,
+        dudPhi_flat=dudPhi_flat,
         traj_offsets=offsets,
-        g_spot=library['g_spot'],
         spline_scat_Phi=library['spline_scat_Phi'],
         spline_scat_b=library['spline_scat_b'],
         r_observer=np.float64(library['r_observer']),
@@ -402,14 +413,21 @@ def save_library(library, path='data/geodesic_library.npz'):
 
 def load_library(path='data/geodesic_library.npz'):
     """Load geodesic library from disk."""
+    if not os.path.exists(path):
+        raise SystemExit(f"{path} not found; run compute_image.py first")
     data = np.load(path)
+    if 'dudPhi_flat' not in data.files:
+        raise SystemExit(f"{path} has an outdated format; "
+                         "rebuild it with compute_image.py")
     offsets = data['traj_offsets']
     N = len(data['b'])
     # Load flat arrays once to avoid repeated decompression
     Phi_flat = data['Phi_flat']
     r_flat = data['r_flat']
+    dudPhi_flat = data['dudPhi_flat']
     Phi_arrays = [Phi_flat[offsets[i]:offsets[i + 1]] for i in range(N)]
     r_arrays = [r_flat[offsets[i]:offsets[i + 1]] for i in range(N)]
+    dudPhi_arrays = [dudPhi_flat[offsets[i]:offsets[i + 1]] for i in range(N)]
     spline = CubicSpline(data['spline_scat_Phi'], data['spline_scat_b'])
     return {
         'b': data['b'],
@@ -417,7 +435,7 @@ def load_library(path='data/geodesic_library.npz'):
         'Phi_total': data['Phi_total'],
         'Phi_arrays': Phi_arrays,
         'r_arrays': r_arrays,
-        'g_spot': data['g_spot'],
+        'dudPhi_arrays': dudPhi_arrays,
         'spline_scattered': spline,
         'spline_scat_Phi': data['spline_scat_Phi'],
         'spline_scat_b': data['spline_scat_b'],
@@ -430,10 +448,12 @@ def load_library(path='data/geodesic_library.npz'):
 def build_r_interpolator(library, n_crossings=5):
     """Build 2D interpolator r(b, Phi) from stored trajectories.
 
-    Resamples each trajectory onto a common Phi grid and wraps
-    the result in a RegularGridInterpolator for fast vectorised
-    queries.  Grid points beyond a trajectory's range are NaN,
-    which propagates correctly through the bilinear interpolation.
+    Resamples each trajectory onto a common Phi grid and wraps the result
+    in a RegularGridInterpolator for fast vectorised queries.  Between the
+    steps of the solver, u = 1/r is interpolated by the cubic Hermite
+    polynomial built on the stored values and slopes.  Grid points beyond
+    a trajectory's range are NaN, which propagates correctly through the
+    bilinear interpolation.
     """
     b_lib = library['b']
     Phi_max = (n_crossings + 1) * np.pi          # enough for all orders
@@ -444,23 +464,27 @@ def build_r_interpolator(library, n_crossings=5):
     for i in range(len(b_lib)):
         Phi_i = library['Phi_arrays'][i]
         r_i = library['r_arrays'][i]
-        if len(Phi_i) < 2:
+        if len(Phi_i) < 2 or Phi_i[-1] <= Phi_i[0]:
             continue
         mask = Phi_grid <= Phi_i[-1]
         if np.any(mask):
-            r_table[i, mask] = np.interp(Phi_grid[mask], Phi_i, r_i)
+            u_of_Phi = CubicHermiteSpline(Phi_i, 1.0 / r_i,
+                                          library['dudPhi_arrays'][i])
+            r_table[i, mask] = 1.0 / u_of_Phi(Phi_grid[mask])
 
     return RegularGridInterpolator(
         (b_lib, Phi_grid), r_table,
         method='linear', bounds_error=False, fill_value=np.nan)
 
 
-def compute_observer_image(library, config):
+def compute_observer_image(library, config, resolution=None):
     """Compute the Luminet-style observer-sky image.
 
     Camera model, spherical trig projection, emission-radius
     interpolation, disk brightness with g-factors, and white-hole
     bright spot.
+
+    *resolution* overrides image.resolution of the config.
 
     Returns (Alpha, Beta, images) where images is a dict mapping
     feature names ('spot', 'disk_n0', 'disk_n1', ...) to 2D arrays.
@@ -468,12 +492,12 @@ def compute_observer_image(library, config):
     physics = config['physics']
     img_cfg = config['image']
 
-    r_obs = float(physics['r_observer'])
+    r_obs = image_observer_radius(config)
     iota = np.radians(float(physics['inclination_deg']))
     r_in = float(physics['r_in'])
     r_out = float(physics['r_out'])
     r_min = float(physics.get('r_min', 0.1))
-    N_pix = int(img_cfg['resolution'])
+    N_pix = int(img_cfg['resolution'] if resolution is None else resolution)
     n_crossings = 5
 
     b_max = float(library['b'][-1])
@@ -484,22 +508,22 @@ def compute_observer_image(library, config):
     print(f"  {N_pix}x{N_pix}, iota={np.degrees(iota):.1f} deg, "
           f"b_max={b_max:.2f}, fov={alpha_max:.2f}")
 
-    # --- 3.1: Camera model (image plane in impact parameter space) ---
+    # --- Camera model (image plane in impact parameter space) ---
     alpha_1d = np.linspace(-alpha_max, alpha_max, N_pix)
     beta_1d = np.linspace(-alpha_max, alpha_max, N_pix)
     Alpha, Beta = np.meshgrid(alpha_1d, beta_1d)
     b_grid = np.sqrt(Alpha**2 + Beta**2)
 
-    # --- 3.2: Spherical trigonometric projection (eq:Phi0_body) ---
+    # --- Spherical trigonometric projection ---
     psi = np.arctan2(Alpha, Beta)                        # screen position angle
-    Phi_0 = np.arctan2(-1.0 / np.tan(iota), np.cos(psi))  # eq:Phi0_body (raw branch)
+    Phi_0 = np.arctan2(-1.0 / np.tan(iota), np.cos(psi))  # raw branch of the arctangent
     Phi_0 = np.where(Phi_0 < 0, Phi_0 + np.pi, Phi_0)  # first crossing > 0
 
     # --- Build r(b, Phi) interpolator ---
     print("  Building r(b, Phi) interpolator...")
     r_interp = build_r_interpolator(library, n_crossings)
 
-    # --- 3.3-3.4: Per-order disk images ---
+    # --- Per-order disk images ---
     images = {}
     occluded = np.zeros(N_pix * N_pix, dtype=bool)  # opaque disk occlusion mask
     b_flat = b_grid.ravel()
@@ -511,7 +535,7 @@ def compute_observer_image(library, config):
         # Emission radius via 2D interpolation
         r_emit = r_interp(np.column_stack([b_flat, Phi_disk]))
 
-        # Disk bounds: r_in <= r_emit <= r_out, skip already-occluded pixels
+        # Disk bounds: r_in <= r_emit <= r_out, skip pixels blocked by an earlier crossing
         hit = (np.isfinite(r_emit) & (r_emit >= r_in)
                & (r_emit <= r_out) & ~occluded)
         if not np.any(hit):
@@ -519,7 +543,7 @@ def compute_observer_image(library, config):
             continue
 
         r_e = r_emit[hit]
-        b_phi = alpha_flat[hit] * np.sin(iota)         # signed; eq:g_disk_body
+        b_phi = alpha_flat[hit] * np.sin(iota)         # signed
         g = g_disk(r_e, b_phi, r_obs)
 
         # Specific intensity at the observed frequency ∝ g^3
@@ -530,15 +554,15 @@ def compute_observer_image(library, config):
         img_n[hit] = flux
         images[f'disk_n{n}'] = img_n.reshape(N_pix, N_pix)
 
-        # Mark n=0 disk hits as occluded (opaque disk blocks higher-order rays)
-        if n == 0:
-            occluded[hit] = True
+        # Opaque disk: a crossing inside the annulus blocks everything behind it
+        occluded[hit] = True
 
         print(f"    n={n}: {np.sum(hit)} pixels, max I={flux.max():.4f}")
 
-    # --- 3.5: White hole bright spot (eq:g_spot_body) ---
+    # --- White hole bright spot ---
     image_spot = np.zeros((N_pix, N_pix))
-    spot_mask = b_grid < BCRIT
+    # The spot is seen only along rays that reach r = r_min without crossing the disk
+    spot_mask = (b_grid < BCRIT) & ~occluded.reshape(N_pix, N_pix)
     if np.any(spot_mask):
         g_sp = g_spot(b_grid[spot_mask], r_min, r_obs)
         image_spot[spot_mask] = g_sp**3
@@ -568,8 +592,6 @@ def plot_observer_image(Alpha, Beta, images,
 
     extent = [Alpha[0, 0], Alpha[0, -1], Beta[0, 0], Beta[-1, 0]]
     os.makedirs('figures', exist_ok=True)
-
-    theta = np.linspace(0, 2 * np.pi, 300)
 
     # Angular scale of 1 M on the sky for M87*: GM/c^2 = 1.477 km/Msun,
     # M = 6.5e9 Msun, D = 16.8 Mpc = 16.8e3 * 3.086e16 km.
@@ -619,6 +641,9 @@ def main():
     # ------------------------------------------------------------------
     library_path = 'data/geodesic_library.npz'
     rebuild = not os.path.exists(library_path)
+    if not rebuild and 'dudPhi_flat' not in np.load(library_path).files:
+        print("Library file has an outdated format — rebuilding...")
+        rebuild = True
 
     if not rebuild:
         library = load_library(library_path)
@@ -627,7 +652,7 @@ def main():
         physics = config.get('physics', {})
         b_max_expected = geo_cfg.get('b_max_ratio', 2.0) * BCRIT
         if (abs(library['b'][-1] - b_max_expected) > 0.01
-                or abs(library['r_observer'] - physics.get('r_observer', 500.0)) > 0.01
+                or abs(library['r_observer'] - image_observer_radius(config)) > 0.01
                 or abs(library['r_min'] - physics.get('r_min', 0.1)) > 0.01):
             print("Config changed — rebuilding geodesic library...")
             rebuild = True

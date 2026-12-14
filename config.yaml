@@ -3,8 +3,8 @@ plot_settings:
   bigger_size: 18
 
 physics:
-  r_observer: 12             # Observer radius r_0
-  r_min: 0.8                  # White hole emission cutoff radius (single value; also drawn in Sec 2 figures)
+  r_observer: 12             # Observer radius r_0 in the Penrose diagrams
+  r_min: 0.8                  # White hole emission cutoff radius (also drawn in the Penrose diagrams)
   r_in: 6                    # Inner disk edge (ISCO)
   r_out: 9                   # Outer disk edge
   inclination_deg: 17        # Observer inclination in degrees
@@ -17,17 +17,15 @@ geodesic_library:
   num_b: 2000                # Number of impact parameters
   num_b_critical: 500        # Extra log-spaced samples near b_crit
   r_cutoff: 0.01             # Integration cutoff radius
-  lambda_max: 5000.0         # Affine parameter integration bound
-  r_max: 50.0                # Escape radius for trajectory termination
-  max_step: 0.5              # solve_ivp max step size
 
 collapse:
   compute_shadow: false         # Generate the collapse shadow image (slow)
 
 image:
-  resolution: 1024              # N x N pixels (increase to 500-1000 for final figures)
+  r_observer: 1000              # Observer radius r_0 for the sky image and the visibilities (distant observer)
+  resolution: 1024              # N x N pixels of the sky image
   fov_bcrit: 4.0                # Field-of-view half-width in units of b_crit
-  colormaps: [inferno, viridis] # Colormaps to render for Figure 1
+  colormaps: [inferno, viridis] # Colormaps of the observer-sky image
   scale: 10.0                   # Penrose diagram compactification scale factor (read by compute_penrose.py)
 
 penrose:
@@ -36,11 +34,34 @@ penrose:
   grid_t: [-5, -2, 0, 2, 5]                  # constant-t lines
 
 visibility:
+  resolution: 4096           # N x N pixels of the image used for the disk and ring visibilities
+  q_max: 10.8                # Largest baseline of the profiles [1/M]
+  n_q: 1997                  # Number of baselines in the profiles (bins of 0.0054 in q, which resolve the fringes)
+  extra_figures: false       # Also produce the 2D maps and the mode-sum profiles (not used in the paper)
   zero_pad_factor: 2         # FFT zero-padding multiplier
+  lattice_refinement: 4      # Further refinement of the Fourier lattice (total padding = zero_pad_factor * lattice_refinement)
   gaussian_blur_sigma: 0     # Gaussian blur width in pixels (0 = no blur)
-  hankel_method: qdht         # Hankel transform method: 'trapezoidal' or 'qdht'
+  hankel_method: qdht         # Hankel transform of the extra figures: 'trapezoidal' or 'qdht'
+
+visibility_convergence:
+  resolutions: [1024, 2048, 4096]   # Image sizes N compared; the last one is the reference for the disk and the ring
+  window: 0.5                       # Width in q of the sliding window in which the rms level is taken
+  focal_expansion:                  # Independent curve for the photon ring (leading order of the focal expansion)
+    b_min: 5.25                     # Radial range of the polar grid that covers the n = 1 ring
+    b_max: 5.95
+    b_step: 1.0e-4
+    n_psi: 1440                     # Number of position angles
+    m_max: 30                       # Largest azimuthal mode
 
 physical_normalization:
-  T_e_K: 5.0e10              # RIAF electron brightness temperature [K]
-  c_R: 3.0                    # RIAF source size in units of M (R_s = c_R * M)
   nu_obs_GHz: 230.0           # Observing frequency [GHz]
+
+planck_visibility:
+  xi0_panels: [[10, 1], [0.3, 0.03]]       # xi_0 = z / b_eff with b_eff = r_m T / (h nu), one list per panel; Wien core -> Rayleigh-Jeans core
+  panel_titles: ['Wien', 'Rayleigh--Jeans']   # Underlined annotation in the top left corner of each panel
+  colors: ['C2', 'C4', 'C9', 'C8']         # One color per xi_0 value (the flat spectrum is red, as the WH spot in the per-feature figure)
+  q_max: 5.0                               # Baseline range [1/M]
+  n_q: 1000                                # Number of baseline samples
+  y_lim: [1.0e-6, 30.0]                    # Range of |V(q)|/V(0), V(0) being the zero-baseline value of the truncated profile
+  n_terms: 20000                           # Terms kept in the series for the black-body spot visibility
+  n_quad: 4000                             # Gauss-Legendre nodes on [0, b_c] for the transforms of the truncated profiles

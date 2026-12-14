@@ -491,6 +491,152 @@ def _shade_truncated_disk(ax, r_in, r_out, t_disk, scale, t_shift=0.0):
     ax.fill(u_poly, v_poly, color='seagreen', alpha=0.15, zorder=0)
 
 
+def _draw_panel(ax, t_shift, scale, t_grid_values, t_lab, *, r_star, v_star,
+                grid_r_ext, grid_t, r_in, r_out, t_disk, t_obs, r_obs,
+                r_min_disp, matter_width_factor, x_right, y_bottom, y_top,
+                show_legend=False, draw_infty_labels=True, fs_observer=26,
+                x_observer_text=np.pi / 2):
+    """Draw a single collapse panel on the given axes."""
+    u_star_pen, v_star_pen = ef_to_compactified(
+        r_star, v_star, is_v=True, scale=scale, t_shift=t_shift)
+    u_star_at_sing = u_star_pen[-1]
+
+    u_sing, v_sing = _singularity_curve(scale, u_star_at_sing)
+    u_poly, v_poly = _matter_polygon(u_star_pen, v_star_pen, u_sing, v_sing,
+                                     width_factor=matter_width_factor)
+    u_clip, v_clip = _clip_polygon(u_star_pen, v_star_pen, u_sing, v_sing)
+    clip_path = Path(np.column_stack([u_clip, v_clip]))
+    full_u_left = min(np.min(u_star_pen), u_sing[0]) - 0.05
+    u_left = u_star_at_sing - matter_width_factor * (u_star_at_sing - full_u_left)
+
+    _draw_collapse_background(ax, scale, grid_r_ext, t_grid_values,
+                              t_shift=t_shift,
+                              u_star_at_sing=u_star_at_sing,
+                              u_left_shading=u_left,
+                              poly_path=clip_path,
+                              t_labels=t_lab,
+                              grid_t_interior=grid_t,
+                              draw_infty_labels=draw_infty_labels)
+    _draw_star_surface(ax, u_star_pen, v_star_pen, u_poly, v_poly)
+    _shade_truncated_disk(ax, r_in, r_out, t_disk, scale, t_shift=t_shift)
+
+    # Surface r = r_min (blue, surviving BH segment only)
+    t_sw = np.linspace(-50, 50, 4000)
+    u_rm, v_rm = schwarzschild_to_compactified(
+        t_sw, np.full_like(t_sw, r_min_disp),
+        scale=scale, hemisphere='right', t_shift=t_shift)
+    m = u_rm >= u_star_at_sing
+    ax.plot(u_rm[m], v_rm[m], color='#0066ff', lw=2.0, zorder=3)
+
+    u_obs, v_obs = schwarzschild_to_compactified(
+        t_obs, r_obs, scale=scale, hemisphere='right', t_shift=t_shift)
+    ax.plot(u_obs, v_obs, 'ko', ms=5, zorder=10)
+    ax.annotate('Observer', (float(u_obs), float(v_obs)),
+                xytext=(x_observer_text, float(v_obs) + 0.25),
+                ha='center', fontsize=fs_observer, zorder=10,
+                arrowprops=dict(arrowstyle='simple,head_length=5,head_width=3,tail_width=0.3',
+                                connectionstyle='arc3,rad=-0.3',
+                                facecolor='black', edgecolor='black',
+                                mutation_scale=2, shrinkB=8))
+
+    if scale == 1.0:
+        ax.text(0.85, 0.1, r'$\mathrm{I}$',
+                ha='center', va='center', fontsize=26)
+        ax.text(0.35, 0.55, r'$\mathrm{II}$',
+                ha='center', va='center', fontsize=26)
+
+    x_left = min(-0.3, u_left - 0.10)
+    ax.set_xlim(x_left, x_right)
+    ax.set_ylim(y_bottom, y_top)
+
+    if show_legend:
+        legend_handles = [
+            Patch(facecolor='gray', alpha=0.3, label='Stellar interior'),
+            Patch(facecolor='seagreen', alpha=0.2, label='Disk'),
+            Line2D([0], [0], color='black', ls='--', lw=2, label='Horizon'),
+        ]
+        ax.legend(handles=legend_handles, loc='upper right',
+                  bbox_to_anchor=(1.08, 1.0),
+                  frameon=False, fontsize=24,
+                  handlelength=2.0, handletextpad=0.8)
+
+    return x_left
+
+
+def _draw_past_geodesics(ax, scale, t_shift, *, r_star, v_star, r_star_initial,
+                         r_obs, r_in, r_out, t_disk, t_obs, r_cutoff):
+    """Integrate and draw the past-directed geodesics of the collapse panel."""
+    # --- Past-directed geodesics ---
+    # Build star surface interpolator: r_surface(v_EF)
+    # r_star is sorted large→small, v_star is sorted small→large
+    r_surface_of_v = interp1d(v_star, r_star, kind='cubic',
+                              bounds_error=False, fill_value='extrapolate')
+
+    # Select impact parameters: disk-crossing, escaping, star-hitting
+    b_nodisk = np.sqrt(r_out**3 / (r_out - 2.0))
+    b_disk = np.concatenate([
+        BCRIT * np.array([1.01, 1.05, 1.1, 1.2]),       # near b_c (may hit star)
+        np.linspace(BCRIT * 1.3, b_nodisk * 0.99, 10),   # dense in actual disk range
+    ])
+    b_escape = np.linspace(b_nodisk * 1.01, b_nodisk * 1.15, 10)
+    b_captured = np.concatenate([
+        np.linspace(0.5, BCRIT * 0.8, 6),                   # uniform spread
+        BCRIT * np.array([0.9, 0.95, 0.99]),                 # dense near b_c
+    ])
+
+    b_all_c = np.sort(np.unique(np.concatenate([b_captured, b_disk, b_escape])))
+
+    COL_DISK = '#1a9850'     # green — disk-crossing
+    COL_ESCAPE = '#8e44ad'   # purple — escapes to I⁻
+    COL_STAR = '#e74c3c'     # red — hits star surface
+
+    print("\n  Past-directed geodesics:")
+    for b_val in b_all_c:
+        segments = _integrate_past_geodesic(b_val, r_obs, t_obs=t_obs,
+                                              r_cutoff=r_cutoff)
+        segs_trunc, hit_star = _truncate_at_star(segments, r_surface_of_v)
+
+        # Classification (disk crossing only counts if t >= t_disk)
+        t_crossings = _disk_crossing_times(segs_trunc, r_in, r_out)
+        crosses_disk = any(t >= t_disk for t in t_crossings)
+
+        is_captured = b_val < BCRIT
+
+        if is_captured:
+            # Captured geodesics always shown as star-hitting (red)
+            color = COL_STAR
+            tag = 'star'
+            if hit_star:
+                r_hit = segs_trunc[-1][0][-1]
+                g = _compute_star_gfactor(r_hit, r_star_initial, r_obs)
+                tag += f'  g={float(g):.2e}'
+        elif crosses_disk:
+            color = COL_DISK
+            tag = 'disk'
+        elif hit_star and b_val <= b_nodisk:
+            color = COL_STAR
+            tag = 'star'
+            last_r, last_coord, last_is_v = segs_trunc[-1]
+            r_hit = last_r[-1]
+            g = _compute_star_gfactor(r_hit, r_star_initial, r_obs)
+            tag += f'  g={float(g):.2e}'
+        elif hit_star:
+            # Pre-collapse star aureole — skip
+            continue
+        else:
+            color = COL_ESCAPE
+            tag = 'escape'
+
+        # Plot
+        for r_arr, coord_arr, is_v in segs_trunc:
+            u_pen, v_pen = ef_to_compactified(
+                r_arr, coord_arr, is_v=is_v,
+                scale=scale, t_shift=t_shift)
+            ax.plot(u_pen, v_pen, color=color, lw=1.5, alpha=0.8, zorder=3)
+
+        print(f"    b={b_val:8.3f}  {tag}")
+
+
 # ===================================================================
 # Main
 # ===================================================================
@@ -540,77 +686,17 @@ def main():
     x_right = np.pi / 2 + 0.15
 
     panel_specs = [
-        (0.0,   1.0,          grid_t,   labels_a),   # (a)
-        (t_obs, 1.0,          grid_t_b, labels_b),   # (b)
+        (0.0,   1.0,          grid_t,   labels_a),   # standard frame
+        (t_obs, 1.0,          grid_t_b, labels_b),   # observer-centered frame
     ]
 
-    def _draw_panel(ax, t_shift, scale, t_grid_values, t_lab, show_legend=False):
-        """Draw a single collapse panel on the given axes."""
-        u_star_pen, v_star_pen = ef_to_compactified(
-            r_star, v_star, is_v=True, scale=scale, t_shift=t_shift)
-        u_star_at_sing = u_star_pen[-1]
+    panel_kw = dict(r_star=r_star, v_star=v_star, grid_r_ext=grid_r_ext,
+                    grid_t=grid_t, r_in=r_in, r_out=r_out, t_disk=t_disk,
+                    t_obs=t_obs, r_obs=r_obs, r_min_disp=r_min_disp,
+                    matter_width_factor=matter_width_factor,
+                    x_right=x_right, y_bottom=y_bottom, y_top=y_top)
 
-        u_sing, v_sing = _singularity_curve(scale, u_star_at_sing)
-        u_poly, v_poly = _matter_polygon(u_star_pen, v_star_pen, u_sing, v_sing,
-                                         width_factor=matter_width_factor)
-        u_clip, v_clip = _clip_polygon(u_star_pen, v_star_pen, u_sing, v_sing)
-        clip_path = Path(np.column_stack([u_clip, v_clip]))
-        full_u_left = min(np.min(u_star_pen), u_sing[0]) - 0.05
-        u_left = u_star_at_sing - matter_width_factor * (u_star_at_sing - full_u_left)
-
-        _draw_collapse_background(ax, scale, grid_r_ext, t_grid_values,
-                                  t_shift=t_shift,
-                                  u_star_at_sing=u_star_at_sing,
-                                  u_left_shading=u_left,
-                                  poly_path=clip_path,
-                                  t_labels=t_lab,
-                                  grid_t_interior=grid_t)
-        _draw_star_surface(ax, u_star_pen, v_star_pen, u_poly, v_poly)
-        _shade_truncated_disk(ax, r_in, r_out, t_disk, scale, t_shift=t_shift)
-
-        # Surface r = r_min (blue, surviving BH segment only)
-        t_sw = np.linspace(-50, 50, 4000)
-        u_rm, v_rm = schwarzschild_to_compactified(
-            t_sw, np.full_like(t_sw, r_min_disp),
-            scale=scale, hemisphere='right', t_shift=t_shift)
-        m = u_rm >= u_star_at_sing
-        ax.plot(u_rm[m], v_rm[m], color='#0066ff', lw=2.0, zorder=3)
-
-        u_obs, v_obs = schwarzschild_to_compactified(
-            t_obs, r_obs, scale=scale, hemisphere='right', t_shift=t_shift)
-        ax.plot(u_obs, v_obs, 'ko', ms=5, zorder=10)
-        ax.annotate('Observer', (float(u_obs), float(v_obs)),
-                    xytext=(np.pi / 2, float(v_obs) + 0.25),
-                    ha='center', fontsize=26, zorder=10,
-                    arrowprops=dict(arrowstyle='simple,head_length=5,head_width=3,tail_width=0.3',
-                                    connectionstyle='arc3,rad=-0.3',
-                                    facecolor='black', edgecolor='black',
-                                    mutation_scale=2, shrinkB=8))
-
-        if scale == 1.0:
-            ax.text(0.85, 0.1, r'$\mathrm{I}$',
-                    ha='center', va='center', fontsize=26)
-            ax.text(0.35, 0.55, r'$\mathrm{II}$',
-                    ha='center', va='center', fontsize=26)
-
-        x_left = min(-0.3, u_left - 0.10)
-        ax.set_xlim(x_left, x_right)
-        ax.set_ylim(y_bottom, y_top)
-
-        if show_legend:
-            legend_handles = [
-                Patch(facecolor='gray', alpha=0.3, label='Stellar interior'),
-                Patch(facecolor='seagreen', alpha=0.2, label='Disk'),
-                Line2D([0], [0], color='black', ls='--', lw=2, label='Horizon'),
-            ]
-            ax.legend(handles=legend_handles, loc='upper right',
-                      bbox_to_anchor=(1.08, 1.0),
-                      frameon=False, fontsize=24,
-                      handlelength=2.0, handletextpad=0.8)
-
-        return x_left
-
-    # --- Combined figure for panels (a) + (b) ---
+    # --- Two-panel figure (standard and observer-centered frames) ---
     # Pre-compute x_left per panel to set width ratios
     x_lefts = []
     for t_shift, scale, _, _ in panel_specs:
@@ -631,7 +717,7 @@ def main():
 
     for idx, (t_shift, scale, t_grid_values, t_lab) in enumerate(panel_specs):
         _draw_panel(axes[idx], t_shift, scale, t_grid_values, t_lab,
-                    show_legend=(idx == 1))
+                    show_legend=(idx == 1), **panel_kw)
 
     os.makedirs('figures', exist_ok=True)
     outpath_ab = 'figures/penrose_collapse.png'
@@ -639,10 +725,10 @@ def main():
     plt.close(fig)
     print(f"  Saved -> {outpath_ab}")
 
-    # --- Standalone panel (c) with past-directed geodesics ---
+    # --- Standalone panel with past-directed geodesics ---
     # Unshifted frame (t_shift = 0): the geodesic classes fan out legibly and
     # the stellar surface stays manifestly timelike; the observer-adapted
-    # (shifted) frame is illustrated at S = 1 by panels (a)+(b) instead.
+    # (shifted) frame is illustrated at S = 1 by the two-panel figure instead.
     t_shift_c, scale_c = 0.0, scale_zoomed
     u_pre_c, _ = ef_to_compactified(
         r_star, v_star, is_v=True, scale=scale_c, t_shift=t_shift_c)
@@ -653,82 +739,12 @@ def main():
     x_left_c = min(-0.3, ul_c - 0.10)
     fig_w_c = fig_h * (x_right - x_left_c) / y_range
     fig_c, ax_c = plt.subplots(figsize=(fig_w_c, fig_h))
-    _draw_panel(ax_c, t_shift_c, scale_c, grid_t_b, None)
+    _draw_panel(ax_c, t_shift_c, scale_c, grid_t_b, None, **panel_kw)
 
-    # --- Past-directed geodesics on panel (c) ---
-    # Build star surface interpolator: r_surface(v_EF)
-    # r_star is sorted large→small, v_star is sorted small→large
-    r_surface_of_v = interp1d(v_star, r_star, kind='cubic',
-                              bounds_error=False, fill_value='extrapolate')
-
-    # Select impact parameters: disk-crossing, escaping, star-hitting
-    b_nodisk = np.sqrt(r_out**3 / (r_out - 2.0))
-    b_disk = np.concatenate([
-        BCRIT * np.array([1.01, 1.05, 1.1, 1.2]),       # near b_c (may hit star)
-        np.linspace(BCRIT * 1.3, b_nodisk * 0.99, 10),   # dense in actual disk range
-    ])
-    b_escape = np.linspace(b_nodisk * 1.01, b_nodisk * 1.15, 10)
-    b_captured = np.concatenate([
-        np.linspace(0.5, BCRIT * 0.8, 6),                   # uniform spread
-        BCRIT * np.array([0.9, 0.95, 0.99]),                 # dense near b_c
-    ])
-
-    b_all_c = np.sort(np.unique(np.concatenate([b_captured, b_disk, b_escape])))
-
-    COL_DISK = '#1a9850'     # green — disk-crossing
-    COL_ESCAPE = '#8e44ad'   # purple — escapes to I⁻
-    COL_STAR = '#e74c3c'     # red — hits star surface
-
-    print("\n  Panel (c) geodesics (past-directed):")
-    for b_val in b_all_c:
-        segments = _integrate_past_geodesic(b_val, r_obs, t_obs=t_obs,
-                                              r_cutoff=r_cutoff)
-        segs_trunc, hit_star = _truncate_at_star(segments, r_surface_of_v)
-
-        # Classification (disk crossing only counts if t >= t_disk)
-        t_crossings = _disk_crossing_times(segs_trunc, r_in, r_out)
-        crosses_disk = any(t >= t_disk for t in t_crossings)
-        escapes = False
-        for r_arr, coord_arr, is_v in segs_trunc:
-            if not is_v and np.any(r_arr > r_obs):
-                escapes = True
-
-        is_captured = b_val < BCRIT
-
-        if is_captured:
-            # Captured geodesics always shown as star-hitting (red)
-            color = COL_STAR
-            tag = 'star'
-            if hit_star:
-                last_r, last_coord, last_is_v = segs_trunc[-1]
-                r_hit = last_r[-1]
-                g = _compute_star_gfactor(r_hit, r_star_initial, r_obs)
-                tag += f'  g={float(g):.2e}'
-        elif crosses_disk:
-            color = COL_DISK
-            tag = 'disk'
-        elif hit_star and b_val <= b_nodisk:
-            color = COL_STAR
-            tag = 'star'
-            last_r, last_coord, last_is_v = segs_trunc[-1]
-            r_hit = last_r[-1]
-            g = _compute_star_gfactor(r_hit, r_star_initial, r_obs)
-            tag += f'  g={float(g):.2e}'
-        elif hit_star:
-            # Pre-collapse star aureole — skip
-            continue
-        else:
-            color = COL_ESCAPE
-            tag = 'escape'
-
-        # Plot on panel (c)
-        for r_arr, coord_arr, is_v in segs_trunc:
-            u_pen, v_pen = ef_to_compactified(
-                r_arr, coord_arr, is_v=is_v,
-                scale=scale_c, t_shift=t_shift_c)
-            ax_c.plot(u_pen, v_pen, color=color, lw=1.5, alpha=0.8, zorder=3)
-
-        print(f"    b={b_val:8.3f}  {tag}")
+    _draw_past_geodesics(ax_c, scale_c, t_shift_c, r_star=r_star, v_star=v_star,
+                         r_star_initial=r_star_initial, r_obs=r_obs,
+                         r_in=r_in, r_out=r_out, t_disk=t_disk, t_obs=t_obs,
+                         r_cutoff=r_cutoff)
 
     outpath_c = 'figures/penrose_collapse_geodesics.png'
     fig_c.savefig(outpath_c, dpi=200, bbox_inches='tight')
@@ -774,8 +790,7 @@ def main():
         g_star_interp = None
 
     # Build image using existing library + camera model
-    from compute_image import (compute_observer_image, plot_observer_image,
-                               load_library)
+    from compute_image import compute_observer_image, load_library
     import matplotlib.colors as mcolors
 
     library = load_library('data/geodesic_library.npz')

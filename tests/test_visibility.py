@@ -1,10 +1,10 @@
 """
 FFT convention validation.
 
-Verifies that the 2D FFT pipeline (zero-padding, frequency grid,
-azimuthal averaging) reproduces the known analytical visibility of a
-uniform solid circle: V(q) = 2 * J1(2*pi*q*R) / (2*pi*q*R),
-normalised so V(0) = 1.
+Verifies that the FFT routines of compute_visibility.py reproduce the
+known analytical visibility of a uniform solid circle,
+V(q) = 2 * J1(2*pi*q*R) / (2*pi*q*R), normalised so V(0) = 1, and that the
+normalisation of the 2D transform obeys Parseval's theorem.
 """
 
 import numpy as np
@@ -14,7 +14,7 @@ from scipy.special import j1
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from compute_visibility import compute_visibility_2d, azimuthal_average
+from compute_visibility import compute_visibility_2d, ring_averaged_visibility
 
 
 def _make_circle_image(N, R_pix):
@@ -39,38 +39,50 @@ def _analytic_circle_visibility(q, R):
 class TestFFTConventions:
     """Validate the FFT pipeline against an analytical Fourier transform."""
 
-    @pytest.mark.parametrize("zero_pad_factor", [2, 4])
-    def test_circle_visibility(self, zero_pad_factor):
-        """Azimuthally averaged |V(q)| of a solid circle matches the
-        Bessel function envelope 2*J1(x)/x to within 5%."""
-        N = 256
-        R_pix = 30  # circle radius in pixels
+    @pytest.mark.parametrize("zero_pad_factor, refine", [(2, 4), (4, 2)])
+    def test_circle_visibility(self, zero_pad_factor, refine):
+        """sqrt(<|V|^2>) of a solid circle in bins of q matches the Airy pattern.
 
+        The numerical value is an rms over the points of the Fourier lattice
+        that fall in a bin.  The analytical pattern is therefore averaged in
+        the same way, over the same lattice points and bins, and not taken
+        at the bin centres: next to its nulls the two would differ by a
+        large factor for any finite bin width.
+        """
+        N = 1024
+        R_pix = 200
+        pixel_scale = 0.05                  # physical units per pixel
+        R_phys = R_pix * pixel_scale
         image = _make_circle_image(N, R_pix)
 
-        # Pixel spacing: map the N-pixel grid to physical coordinates
-        # where the circle has radius R in physical units
-        pixel_scale = 1.0  # physical units per pixel
-        R_phys = R_pix * pixel_scale
+        # 60 bins over the first three lobes of the pattern
+        q = np.linspace(1e-4, 3.0 / R_phys, 60)
+        dq = q[1] - q[0]
+        flux = image.sum() * pixel_scale**2
+        rms = ring_averaged_visibility(image, pixel_scale, q,
+                                       zero_pad_factor, refine) / flux
 
-        freq_grid, vis_2d = compute_visibility_2d(
-            image, pixel_scale, zero_pad_factor)
-        q_bins, vis_avg = azimuthal_average(freq_grid, vis_2d)
+        # The refined lattice is that of an image padded by zero_pad_factor * refine.
+        # Row by row, to keep the memory low.
+        k = np.fft.fftfreq(zero_pad_factor * refine * N, d=pixel_scale)
+        power = np.zeros(q.size)
+        count = np.zeros(q.size)
+        for k_row in k:
+            Q = np.hypot(k, k_row)
+            idx = np.rint((Q - q[0]) / dq).astype(int)
+            ok = (idx >= 0) & (idx < q.size)
+            power += np.bincount(idx[ok], minlength=q.size,
+                                 weights=_analytic_circle_visibility(Q[ok], R_phys)**2)
+            count += np.bincount(idx[ok], minlength=q.size)
+        assert np.all(count > 0), "Empty bins in the test grid"
+        rms_analytic = np.sqrt(power / count)
 
-        # Normalise both to V(0) = 1
-        vis_avg = vis_avg / vis_avg[0]
-        vis_analytic = _analytic_circle_visibility(q_bins, R_phys)
-
-        # Compare in the region where the signal is above noise floor
-        # (the first ~3 lobes of the Bessel function)
-        q_max = 3.0 / R_phys  # roughly 3 lobes
-        mask = (q_bins > 0) & (q_bins < q_max)
-        assert np.sum(mask) > 5, "Not enough frequency bins to test"
-
-        rel_err = np.abs(vis_avg[mask] - vis_analytic[mask]) / np.clip(
-            vis_analytic[mask], 0.01, None)
-        assert np.mean(rel_err) < 0.05, (
-            f"Mean relative error {np.mean(rel_err):.3f} exceeds 5%")
+        # The remaining difference comes from the pixelated edge of the circle
+        rel_err = np.abs(rms / rms_analytic - 1.0)
+        assert np.median(rel_err) < 0.005, (
+            f"Median relative error {np.median(rel_err):.4f} exceeds 0.5%")
+        assert np.max(rel_err) < 0.03, (
+            f"Largest relative error {np.max(rel_err):.4f} exceeds 3%")
 
     def test_parseval(self):
         """Parseval's theorem: N_pad^2 * sum|V|^2 = sum|I|^2.
